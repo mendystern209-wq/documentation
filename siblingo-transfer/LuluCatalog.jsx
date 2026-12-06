@@ -72,7 +72,7 @@ function RainbowColorPicker({ value, onChange }) {
   const [role, setRole] = useState("main");
   const color = shadeFor(hue, tone);
   const label = describeShade(color);
-  const hasColor = (name) => selected.some((x) => colorChoice(x).color.casefold?.() === name.casefold?.() || colorChoice(x).color.toLowerCase() === name.toLowerCase());
+  const hasColor = (name) => selected.some((x) => String(colorChoice(x).color).toLowerCase() === String(name).toLowerCase());
   const add = () => {
     if (hasColor(color) || selected.length >= 3) return;
     const nextRole = selected.length === 0 ? "main" : role;
