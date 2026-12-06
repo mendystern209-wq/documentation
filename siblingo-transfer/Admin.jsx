@@ -170,6 +170,9 @@ function Dashboard({ openSection }) {
     { title: "Resolve sizing conflicts", count: held.total, unit: "held row", action: "Review conflicts", tab: "sizingreview", icon: AlertTriangle, detail: "These rows stay inactive until you decide what the evidence supports." },
   ];
   const waiting = tasks.reduce((sum, t) => sum + (typeof t.count === "number" ? t.count : 0), 0);
+  const actionableTasks = tasks.filter((task) => typeof task.count !== "number" || task.count > 0);
+  const clearTasks = tasks.filter((task) => task.count === 0);
+  const retailerRows = (stats.top_retailers || []).filter((r) => r.name && r.name !== "unknown");
   const metrics = [
     { label: "Registered families", value: stats.families, icon: Users },
     { label: "Total users", value: stats.new_users, icon: Users },
@@ -196,24 +199,31 @@ function Dashboard({ openSection }) {
       </section>
 
       <section className="space-y-3" aria-label="Review tasks" data-testid="admin-review-tasks">
-        {tasks.map((task, index) => {
+        <div className="flex items-center justify-between gap-3 px-1"><h3 className="font-heading font-black text-lg text-ink">Needs action now</h3><span className="text-xs font-bold text-ink-muted">Press a task to open it</span></div>
+        {actionableTasks.length === 0 && <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900 shadow-soft" data-testid="admin-no-action-needed"><p className="font-heading font-black text-lg">Nothing needs action right now.</p><p className="mt-1 text-sm font-semibold">The main review queues are clear.</p></div>}
+        {actionableTasks.map((task, index) => {
           const count = typeof task.count === "number" ? task.count : null;
-          const has = Boolean(count);
+          const has = count === null || count > 0;
           return (
             <button key={task.title} type="button" onClick={() => openSection(task.tab)} data-testid={`admin-task-${task.tab}`}
               className={`w-full text-left rounded-3xl border bg-white p-4 shadow-soft transition-all hover:-translate-y-0.5 hover:border-brand/45 focus:outline-none focus:ring-2 focus:ring-brand/30 ${has ? "border-brand/30" : "border-line"}`}>
               <span className="flex flex-wrap items-center gap-4">
                 <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${has ? "bg-brand text-white" : "bg-emerald-100 text-emerald-700"}`}><task.icon size={22} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2"><span className="font-heading font-black text-lg text-ink">{index + 1}. {task.title}</span>{count === null ? <span className="rounded-full bg-cream px-2.5 py-1 text-xs font-bold text-ink-muted">Count unavailable</span> : <span className={`rounded-full px-2.5 py-1 text-xs font-black ${has ? "bg-brand text-white" : "bg-emerald-100 text-emerald-800"}`}>{count} {task.unit}{count === 1 ? "" : "s"} waiting</span>}</span>
+                  <span className="flex flex-wrap items-center gap-2"><span className="font-heading font-black text-lg text-ink">{index + 1}. {task.title}</span>{count === null ? <span className="rounded-full bg-cream px-2.5 py-1 text-xs font-bold text-ink-muted">Count unavailable</span> : <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-black text-white">{count} {task.unit}{count === 1 ? "" : "s"} waiting</span>}</span>
                   <span className="mt-1 block text-sm font-semibold text-ink-soft">{task.detail}</span>
                 </span>
-                <span className={`shrink-0 rounded-full px-4 py-2 text-sm font-black ${has ? "bg-ink text-white" : "bg-cream text-ink-soft"}`}>{task.action} →</span>
+                <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-black text-white">{task.action} →</span>
               </span>
             </button>
           );
         })}
       </section>
+
+      {clearTasks.length > 0 && <section className="rounded-3xl border border-emerald-200 bg-emerald-50/75 p-4 shadow-soft" aria-label="Clear queues" data-testid="admin-clear-queues">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-heading font-black text-ink">Already clear</h3><p className="text-xs font-semibold text-emerald-900/75">These queues currently have nothing waiting.</p></div><span className="rounded-full bg-emerald-600 px-3 py-1 text-xs font-black text-white">Peace of mind</span></div>
+        <div className="mt-3 flex flex-wrap gap-2">{clearTasks.map((task) => <button key={task.title} type="button" onClick={() => openSection(task.tab)} data-testid={`admin-clear-${task.tab}`} className="inline-flex min-h-9 items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-900 hover:border-emerald-400"><task.icon size={13} aria-hidden="true" />{task.title}<span className="text-emerald-700">0</span></button>)}</div>
+      </section>}
 
       <section className="grid md:grid-cols-2 xl:grid-cols-4 gap-3" aria-label="Admin shortcuts" data-testid="admin-shortcuts">
         {shortcuts.map((item) => (
@@ -237,8 +247,8 @@ function Dashboard({ openSection }) {
 
       <section className="bg-white rounded-2xl border border-line shadow-soft p-5">
         <h3 className="font-heading font-bold text-lg text-ink mb-3">Top retailers by clicks</h3>
-        {(stats.top_retailers || []).length === 0 ? <p className="text-ink-muted text-sm">No clicks yet.</p> : (
-          <div className="space-y-2">{stats.top_retailers.map((r) => (
+        {retailerRows.length === 0 ? <p className="text-ink-muted text-sm">No retailer click activity yet.</p> : (
+          <div className="space-y-2">{retailerRows.map((r) => (
             <div key={r.name} className="flex justify-between text-sm"><span className="text-ink-soft font-semibold">{r.name}</span><span className="font-bold text-ink">{r.clicks}</span></div>
           ))}</div>
         )}
