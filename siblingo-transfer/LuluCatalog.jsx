@@ -35,13 +35,38 @@ function hexToHsl(hex) {
   return { h: (h + 360) % 360, s, l };
 }
 
-function shadeFor(hue, tone) {
-  const middle = 52;
-  const lightness = tone <= 50 ? 5 + (middle - 5) * (tone / 50) : middle + (95 - middle) * ((tone - 50) / 50);
-  const edge = Math.min(tone, 100 - tone);
-  const saturation = edge < 10 ? edge * 7 : 72;
-  return hslToHex(hue, saturation, lightness);
+function hexLerp(a, b, t) {
+  const parse = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [ar, ag, ab] = parse(a), [br, bg, bb] = parse(b);
+  return "#" + [ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
+
+function baseColorForPosition(position) {
+  if (position < 360) return hslToHex(position, 78, 52);
+  if (position < 385) return hexLerp("#c99564", "#6f4127", (position - 360) / 24);
+  if (position < 410) return hexLerp("#6688bd", "#14284f", (position - 385) / 24);
+  if (position < 425) return hexLerp("#050505", "#343434", (position - 410) / 14);
+  if (position < 450) return hexLerp("#686868", "#c5c5c5", (position - 425) / 24);
+  return hexLerp("#d8c9a9", "#ffffff", Math.min(1, (position - 450) / 49));
+}
+
+function shadeFor(position, tone) {
+  const base = baseColorForPosition(position);
+  const { h, s, l } = hexToHsl(base);
+  const targetLightness = tone <= 50 ? Math.max(0.035, l * Math.pow(tone / 50, 0.85)) : l + (0.965 - l) * Math.pow((tone - 50) / 50, 0.85);
+  const edge = Math.min(tone, 100 - tone);
+  const edgeFactor = edge < 12 ? edge / 12 : 1;
+  return hslToHex(h, Math.max(0, s * edgeFactor * 100), targetLightness * 100);
+}
+
+const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#c99564 72%,#6f4127 77%,#6688bd 77%,#14284f 82%,#050505 82%,#343434 85%,#686868 85%,#c5c5c5 90%,#d8c9a9 90%,#ffffff 100%)";
+const COLOR_SHORTCUTS = [
+  { label: "Brown", position: 374 },
+  { label: "Navy", position: 402 },
+  { label: "Black", position: 414 },
+  { label: "Gray", position: 437 },
+  { label: "Cream / white", position: 474 },
+];
 
 function colorChoice(x) {
   const parts = String(x || "").split(":");
@@ -82,13 +107,15 @@ function RainbowColorPicker({ value, onChange }) {
   };
   const chipLabel = (hex) => hex.startsWith("#") ? describeShade(hex) : hex;
   return <fieldset className="rounded-xl border border-line bg-white p-2 space-y-2" data-testid="rainbow-color-picker">
-    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">first choose the color, then slide the same color deeper or lighter · choose up to 3</span></legend>
+    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="359" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: "linear-gradient(90deg,hsl(0 85% 52%),hsl(35 90% 50%),hsl(60 85% 48%),hsl(135 65% 38%),hsl(205 80% 48%),hsl(250 65% 48%),hsl(300 70% 50%),hsl(345 85% 55%),hsl(359 85% 52%))" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,#050505 0%,hsl(${hue} 78% 25%) 22%,hsl(${hue} 78% 52%) 50%,hsl(${hue} 65% 78%) 78%,#ffffff 100%)` }} />
+      <div className="flex text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span className="w-[72%]">Rainbow</span><span className="flex-1 text-center">Brown · navy · black · gray</span><span>Cream/white</span></div>
+      <div className="flex flex-wrap gap-1.5" aria-label="Quick neutral color choices">{COLOR_SHORTCUTS.map((choice) => <button type="button" key={choice.label} onClick={() => setHue(choice.position)} data-testid={`color-shortcut-${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} className={`min-h-8 rounded-full border px-2.5 text-[11px] font-bold ${hue >= (choice.position - 12) && hue <= (choice.position + 12) ? "border-brand bg-blush text-brand" : "border-line bg-white text-ink-soft"}`}>{choice.label}</button>)}</div>
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
       <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -151,7 +178,7 @@ function ProductDetailsModal({ product, onClose }) {
               <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft" data-testid="product-description">{product.description || "The merchant did not provide a description for this product."}</p>
             </section>
             <section className="rounded-2xl border border-line p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">Exact merchant sizes</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">No verified size chart is attached to this exact product.</span>}</div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">Exact merchant sizes</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">No verified size chart attached.</span>}</div>
               {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}
               <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
                 <table className="w-full text-sm">
