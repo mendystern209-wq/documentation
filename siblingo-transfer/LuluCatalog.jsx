@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, RefreshCw, Ruler, ShoppingBag, Check, Users, ArrowRight } from "lucide-react";
+import { Search, RefreshCw, Ruler, ShoppingBag, Check, Users, ArrowRight, X, ExternalLink } from "lucide-react";
 import api from "../lib/apiClient";
 import LuluFamilyLook, {loadFamilyLook} from "./LuluFamilyLook";
 import { ListingBuilderTray, AccessoriesPanel, useBuilder } from "../components/ListingBuilderTray";
@@ -122,6 +122,53 @@ export function SizePicker({ options, value, onChange }) {
   );
 }
 
+function ProductDetailsModal({ product, onClose }) {
+  const [zoomed, setZoomed] = useState(false);
+  const rows = product.variants || [];
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label={`${product.title} details`} data-testid={`product-details-${product.handle}`} onClick={onClose}>
+      <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-3xl bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-5 py-3 backdrop-blur">
+          <div className="min-w-0"><p className="text-xs font-black uppercase tracking-wider text-brand">Product details</p><h2 className="truncate font-heading text-xl font-black text-ink">{product.title}</h2></div>
+          <button type="button" onClick={onClose} aria-label="Close product details" data-testid="product-details-close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink"><X size={19} /></button>
+        </div>
+        <div className="grid gap-5 p-5 md:grid-cols-[minmax(260px,0.9fr)_minmax(0,1.1fr)]">
+          <div>
+            <button type="button" onClick={() => setZoomed((v) => !v)} data-testid="product-image-zoom" className="block w-full rounded-2xl border border-line bg-[#fafafa] p-3 text-center" aria-label={zoomed ? "Zoom product image out" : "Zoom product image in"}>
+              <div className="max-h-[62vh] overflow-auto">
+                <img src={product.image_url} alt={product.title} className={`mx-auto object-contain transition-transform ${zoomed ? "max-w-none scale-150 origin-top" : "max-h-[58vh] w-full"}`} />
+              </div>
+              <span className="mt-2 inline-block rounded-full bg-cream px-3 py-1 text-xs font-bold text-ink-soft">{zoomed ? "Press to zoom out" : "Press image to zoom in"}</span>
+            </button>
+            {product.canonical_url && <a href={product.canonical_url} target="_blank" rel="noreferrer" data-testid="product-merchant-link" className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-bold text-ink"><ExternalLink size={14} /> Open at {product.retailer || "the store"}</a>}
+          </div>
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2 text-xs font-bold text-ink-soft">
+              {[product.retailer, ...(product.departments || []), product.category, ...(product.occasions || []).map((o) => OCCASIONS[o] || o), product.season].filter(Boolean).map((x, i) => <span key={`${x}-${i}`} className="rounded-full bg-cream px-2.5 py-1">{x}</span>)}
+            </div>
+            <section className="rounded-2xl border border-line p-4">
+              <h3 className="font-heading font-black text-ink">Material, care and merchant description</h3>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft" data-testid="product-description">{product.description || "The merchant did not provide a description for this product."}</p>
+            </section>
+            <section className="rounded-2xl border border-line p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">Exact merchant sizes</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">No verified size chart is attached to this exact product.</span>}</div>
+              {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}
+              <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
+                <table className="w-full text-sm">
+                  <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th></tr></thead>
+                  <tbody>{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Sold out" : "Check availability"}</td></tr>)}</tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-ink-soft">The retailer confirms final price, stock, tax and shipping at checkout. Parents choose the final size.</p>
+            </section>
+            {product.color_details?.pixels?.length > 0 && <section className="rounded-2xl border border-line p-4"><h3 className="font-heading font-black text-ink">Observed colors</h3><div className="mt-2 flex flex-wrap gap-2">{product.color_details.pixels.map((pix) => <span key={pix.hex} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-bold text-ink-soft"><span className="h-3.5 w-3.5 rounded-full border" style={{ background: pix.hex }} />{pix.role} {pix.family}</span>)}</div></section>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToListing, targetLabel }) {
   const [p, setP] = useState(item);
   const [selected, setSelected] = useState("");
@@ -129,6 +176,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [checkedVariant, setCheckedVariant] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   async function verify() {
@@ -149,11 +197,13 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
   const departments = p.departments;
   return <article className="rounded-2xl border border-line bg-white overflow-hidden flex flex-col" data-testid={`lulu-product-${p.handle}`}>
     <div className="relative h-36 md:h-40 bg-[#fafafa] p-2">
-      <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} />
+      <button type="button" onClick={() => setDetailsOpen(true)} aria-label={`Open details for ${p.title}`} data-testid={`open-product-details-${p.handle}`} className="block h-full w-full cursor-zoom-in">
+        <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} />
+      </button>
       <button onClick={() => toggleSaved(p.handle)} aria-pressed={saved} aria-label={`${saved ? "Remove" : "Save"} ${p.title}`} className={`absolute top-2 right-2 rounded-full min-h-8 px-2 text-xs font-bold border shadow-sm ${saved ? "bg-brand text-white border-brand" : "bg-white text-ink border-line"}`}>{saved ? <><Check size={13} className="inline mr-1" />Saved</> : "Save"}</button>
     </div>
     <div className="p-3 flex flex-col flex-1 gap-2">
-      <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2">{p.title}</h2></div>
+      <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<button type="button" onClick={() => setDetailsOpen(true)} className="text-left" data-testid={`open-product-title-${p.handle}`}><h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2 underline decoration-transparent hover:decoration-brand">{p.title}</h2></button></div>
       <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : p.matching_price != null ? `From ${dollars(p.matching_price)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
       <div className="flex gap-1.5 items-center">
         <label className="sr-only" htmlFor={`size-${p.handle}`}>Choose the exact size</label>
@@ -174,6 +224,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
       </div>
     </div>
+    {detailsOpen && <ProductDetailsModal product={p} onClose={() => setDetailsOpen(false)} />}
   </article>;
 }
 
