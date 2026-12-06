@@ -132,6 +132,10 @@ export function SizingDialog({ child, brands, ctOptions, availability, onSaved, 
           <div><h3 id="sizing-dialog-title" className="font-heading font-black text-xl text-ink">{child.nickname || "This child"}'s sizing</h3><p className="text-sm text-ink-soft">Optional — step {step + 1} of 3. Add what you know now, or skip and add it later.</p></div>
           <button type="button" onClick={close} data-testid="sizing-dialog-close" aria-label="Close" className="h-11 w-11 rounded-full text-ink-muted hover:bg-white flex items-center justify-center"><X size={20} /></button>
         </header>
+        <div className="px-5 pb-3" data-testid="sizing-step-indicator">
+          <div className="flex items-center justify-between text-[11px] font-bold mb-1"><span className={step === 0 ? "text-brand" : "text-ink-muted"}>Measurements</span><span className={step === 1 ? "text-brand" : "text-ink-muted"}>Brand & size</span><span className={step === 2 ? "text-brand" : "text-ink-muted"}>Shoes</span></div>
+          <div className="h-2 rounded-full bg-white border border-line overflow-hidden"><div className="h-full bg-brand transition-all" style={{ width: `${((step + 1) / 3) * 100}%` }} /></div>
+        </div>
         <div className="flex-1 overflow-y-auto px-5 space-y-3 pb-3">
           {step === 0 && <Section id="a" title="Measurements" summary="Height, weight and more" open={true} onToggle={() => {}}>
             <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
