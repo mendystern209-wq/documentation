@@ -174,18 +174,13 @@ function Card({ p, onAction, busy, qs, focused, opts }) {
           <Fact label="Image evidence" value={imageEvidence[0]} tone={imageEvidence[1]} testid={`card-image-evidence-${p.id}`} />
         </div>
         {issues.length > 0 && !legacy && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3" data-testid={`card-blockers-${p.id}`}>
-            <p className="text-sm font-bold text-red-800 flex items-center gap-1.5"><AlertTriangle size={14} aria-hidden="true" /> Cannot approve yet</p>
-            <ul className="list-disc pl-5 text-sm text-red-900 space-y-1 mt-1">
-              {imageBlock && <li data-testid={`card-blocker-IMAGE_MISSING-${p.id}`}>Image is missing or does not load.</li>}
-              {shown.map((b, i) => <li key={`${b.code}-${i}`} data-testid={`card-blocker-${b.code}-${p.id}`}>{plain(b)}</li>)}
-            </ul>
-          </div>
+          <button type="button" onClick={openDetails} className="w-full rounded-xl border border-red-200 bg-red-50 p-3 text-left" data-testid={`card-blockers-${p.id}`}>
+            <p className="text-sm font-bold text-red-800 flex items-center gap-1.5"><AlertTriangle size={14} aria-hidden="true" /> Cannot approve yet · {issues.length} check{issues.length === 1 ? "" : "s"} need attention</p>
+            <p className="mt-1 text-xs font-semibold text-red-900">Press to zoom in and see exactly what must be fixed.</p>
+          </button>
         )}
         {clsBlockers.length > 0 && !legacy && (
-          <ul className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 space-y-1 list-disc pl-7" data-testid={`card-classification-issues-${p.id}`}>
-            {clsBlockers.map((b) => <li key={b.code} data-testid={`card-blocker-${b.code}-${p.id}`}>{b.code === "CLASSIFICATION_NEEDS_REVIEW" ? "Classification not yet confirmed by a person — check the facts above, correct them under Edit classification if needed, then Approve." : b.detail}</li>)}
-          </ul>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-950" data-testid={`card-classification-issues-${p.id}`}>Labels need your confirmation — press <strong>Edit labels</strong>, correct anything needed, then approve.</div>
         )}
         {p.image_flag && !imageBlock && !legacy && !p.image_ai_flagged && p.review_state !== "approved" && (
           <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3" data-testid={`card-image-warning-${p.id}`}>{imageRightsBlocked ? "Record the image's rights basis in Details before confirming it." : "Approving records you as the reviewer who confirmed this image shows no person or skin."}</p>
