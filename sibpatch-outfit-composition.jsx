@@ -92,7 +92,7 @@ export function OutfitComposition({ items = [], onRemove, compact = false, showD
   const height = compact ? 380 : 418;
 
   return (
-    <section className="rounded-3xl border border-line bg-cream/40 p-4" data-testid="outfit-composition" aria-label="Head-to-toe arrangement">
+    <section className="rounded-3xl border border-line bg-blush p-4" data-testid="outfit-composition" aria-label="Head-to-toe arrangement">
       <header className="flex items-baseline justify-between gap-3 mb-2">
         <h3 className="font-heading font-bold text-sm text-ink">Head-to-toe arrangement</h3>
         <p className="text-[11px] text-ink-soft" data-testid="outfit-composition-note">One continuous product-only layout — no figure.</p>
