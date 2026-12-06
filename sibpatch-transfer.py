@@ -137,8 +137,8 @@ function RainbowColorPicker({ value, onChange }) {
     <p className="text-[11px] text-ink-soft">Uses merchant color evidence; multicolor pieces can carry several color tags. Main/accent roles guide ranking as the catalog learns detailed colors.</p>
   </fieldset>;
 }''')
-rep(p,'const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", size: "", in_stock: false, max_price: "", sort: "featured" });',
-'const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" });')
+rep(p,'const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured" });',
+'const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" });')
 rep(p,'      {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}',
 '      <RainbowColorPicker value={filters.colors || ""} onChange={(v) => update("colors", v)} />\n      {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}')
 rep(p,'setFilters({ q: "", occasion: "", department: "", category: "", season: "", size: "", in_stock: false, max_price: "", sort: "featured" });',
