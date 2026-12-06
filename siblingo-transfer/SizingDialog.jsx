@@ -36,8 +36,15 @@ function manualAverage(child, key) {
 }
 function ManualBoundLine({ child, bounds, setBounds, prefix, label, unit, min, max }) {
   const avg = manualAverage(child, prefix);
-  const pos = (v) => `${Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100))}%`;
-  const ticks = []; for (let t = Math.ceil(min / 5) * 5; t <= max; t += 5) ticks.push(t);
+  const outerSpan = Math.max(1, max - min);
+  const baseHalfSpan = Math.max(10, Math.ceil((outerSpan / 4) / 5) * 5);
+  const entered = [bounds[`${prefix}_min`], bounds[`${prefix}_max`]].map((v) => parseFloat(v)).filter((v) => Number.isFinite(v));
+  const neededHalfSpan = entered.reduce((widest, v) => Math.max(widest, Math.abs(v - avg)), baseHalfSpan);
+  const halfSpan = Math.ceil(neededHalfSpan * 2) / 2;
+  const viewMin = avg - halfSpan;
+  const viewMax = avg + halfSpan;
+  const pos = (v) => `${Math.max(0, Math.min(100, ((v - viewMin) / (viewMax - viewMin)) * 100))}%`;
+  const ticks = []; for (let t = Math.ceil(viewMin / 5) * 5; t <= viewMax; t += 5) ticks.push(t);
   const clean = (v) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
   return (
     <div className="rounded-2xl border border-line bg-white p-3 space-y-3" data-testid={`manual-${prefix}-bounds`}>
@@ -47,7 +54,7 @@ function ManualBoundLine({ child, bounds, setBounds, prefix, label, unit, min, m
         const key = `${prefix}_${side}`; const cur = bounds[key] || ""; const num = parseFloat(cur); const slider = Number.isFinite(num) ? num : avg;
         return <div key={side} className="space-y-1" data-testid={`manual-${prefix}-${side}-line`}>
           <div className="flex items-center justify-between"><span className="text-[11px] font-semibold text-ink-soft">{sideLabel}</span><b className="text-[11px] text-ink">{cur ? `${cur} ${unit}` : "not set"}</b></div>
-          <input type="range" min={min} max={max} step="0.5" value={slider} onChange={(e) => setBounds({ ...bounds, [key]: e.target.value })} data-testid={`manual-${prefix}-${side}-slider`} aria-label={`${label} ${sideLabel}`} className="w-full h-2 accent-brand cursor-pointer" />
+          <input type="range" min={viewMin} max={viewMax} step="0.5" value={slider} onChange={(e) => setBounds({ ...bounds, [key]: e.target.value })} data-testid={`manual-${prefix}-${side}-slider`} aria-label={`${label} ${sideLabel}`} className="w-full h-2 accent-brand cursor-pointer" />
           <div className="relative h-6" aria-hidden="true">{ticks.map((t) => <span key={t} className="absolute top-0 -translate-x-1/2 text-[9px] text-ink-muted" style={{ left: pos(t) }}><span className="block h-2 w-px bg-line mx-auto" />{t % 10 === 0 ? t : ""}</span>)}<span className="absolute top-0 -translate-x-1/2" style={{ left: pos(avg) }}><span className="block h-3 w-0.5 bg-brand mx-auto" /><span className="block text-[9px] font-bold text-brand mt-2">avg</span></span></div>
           <div className="flex items-center gap-2"><input inputMode="decimal" value={cur} placeholder={`Type exact ${unit}`} onChange={(e) => setBounds({ ...bounds, [key]: clean(e.target.value) })} data-testid={`manual-${prefix}-${side}-input`} aria-label={`Type exact ${label} ${sideLabel}`} className="h-10 flex-1 rounded-xl border-2 border-line bg-cream px-3 text-sm" />{cur && <button type="button" onClick={() => setBounds({ ...bounds, [key]: "" })} className="text-xs text-ink-soft underline">Clear</button>}</div>
         </div>;
@@ -58,7 +65,7 @@ function ManualBoundLine({ child, bounds, setBounds, prefix, label, unit, min, m
 
 // Single-column sizing editor: A Measurements (open) · B Brand & size · C Shoe size. Save = PUT measurements + POST family.
 export function SizingDialog({ child, brands, ctOptions, availability, onSaved, onChanged, onClose }) {
-  const [open, setOpen] = useState({ a: true, b: false, c: false });
+  const [step, setStep] = useState(0);
   const [prof, setProf] = useState(null);
   const [mDraft, setMDraft] = useState({});
   const [system, setSystem] = useUnits();
@@ -122,11 +129,11 @@ export function SizingDialog({ child, brands, ctOptions, availability, onSaved, 
     <div className="fixed inset-0 h-[100dvh] z-[120] bg-ink/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="sizing-dialog-title" tabIndex={-1} onClick={(e) => e.stopPropagation()} data-testid="sizing-dialog" className="bg-cream w-full sm:max-w-lg h-[94dvh] sm:h-auto sm:max-h-[92vh] sm:rounded-3xl rounded-t-3xl shadow-lift flex flex-col outline-none">
         <header className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
-          <div><h3 id="sizing-dialog-title" className="font-heading font-black text-xl text-ink">{child.nickname || "This child"}'s sizing</h3><p className="text-sm text-ink-soft">Optional — add what you know now, or skip and add it later.</p></div>
+          <div><h3 id="sizing-dialog-title" className="font-heading font-black text-xl text-ink">{child.nickname || "This child"}'s sizing</h3><p className="text-sm text-ink-soft">Optional — step {step + 1} of 3. Add what you know now, or skip and add it later.</p></div>
           <button type="button" onClick={close} data-testid="sizing-dialog-close" aria-label="Close" className="h-11 w-11 rounded-full text-ink-muted hover:bg-white flex items-center justify-center"><X size={20} /></button>
         </header>
         <div className="flex-1 overflow-y-auto px-5 space-y-3 pb-3">
-          <Section id="a" title="Measurements" summary="Height, weight and more" open={open.a} onToggle={() => setOpen({ ...open, a: !open.a })}>
+          {step === 0 && <Section id="a" title="Measurements" summary="Height, weight and more" open={true} onToggle={() => {}}>
             <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
               <p className="text-xs font-semibold text-ink-soft">Actual measurements</p>
 
@@ -138,8 +145,8 @@ export function SizingDialog({ child, brands, ctOptions, availability, onSaved, 
               <ManualBoundLine child={child} bounds={bounds} setBounds={setBounds} prefix="height" label="Height" unit={system === "metric" ? "cm" : "in"} min={system === "metric" ? 50 : 20} max={system === "metric" ? 190 : 75} />
               <ManualBoundLine child={child} bounds={bounds} setBounds={setBounds} prefix="weight" label="Weight" unit={system === "metric" ? "kg" : "lb"} min={system === "metric" ? 2 : 5} max={system === "metric" ? 75 : 160} />
             </div>
-          </Section>
-          <Section id="b" title="Brand & size" summary={wearsRows.length ? `${wearsRows.length} size${wearsRows.length > 1 ? "s" : ""} that fit now` : "A size that fits now"} open={open.b} onToggle={() => setOpen({ ...open, b: !open.b })}>
+          </Section>}
+          {step === 1 && <Section id="b" title="Brand & size" summary={wearsRows.length ? `${wearsRows.length} size${wearsRows.length > 1 ? "s" : ""} that fit now` : "A size that fits now"} open={true} onToggle={() => {}}>
             <div className="space-y-2">
               {wearsRows.map((r, i) => (
                 <div key={r._k} className="rounded-xl border border-line bg-cream/60 p-2.5 space-y-2" data-testid={`brand-row-${i}`}>
@@ -170,20 +177,21 @@ export function SizingDialog({ child, brands, ctOptions, availability, onSaved, 
                 </div>
               )}
             </div>
-          </Section>
-          <Section id="c" title="Shoe size" summary={shoe.footwear_size ? `${shoe.footwear_system ? shoe.footwear_system + " " : ""}${shoe.footwear_size}${shoe.footwear_brand ? ` · ${shoe.footwear_brand}` : ""}` : "Optional"} open={open.c} onToggle={() => setOpen({ ...open, c: !open.c })}>
+          </Section>}
+          {step === 2 && <Section id="c" title="Shoe size" summary={shoe.footwear_size ? `${shoe.footwear_system ? shoe.footwear_system + " " : ""}${shoe.footwear_size}${shoe.footwear_brand ? ` · ${shoe.footwear_brand}` : ""}` : "Optional"} open={true} onToggle={() => {}}>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <select data-testid="shoe-system" aria-label="Size system" value={shoe.footwear_system} onChange={(e) => setShoe({ ...shoe, footwear_system: e.target.value })} className="h-11 rounded-xl border-2 border-line bg-white px-3 text-sm"><option value="">Size system…</option>{SHOE_SYSTEMS.map((s) => <option key={s} value={s}>{s}</option>)}</select>
               <input data-testid="shoe-size" aria-label="Shoe size" value={shoe.footwear_size} onChange={(e) => setShoe({ ...shoe, footwear_size: e.target.value })} placeholder="Size, e.g. 12 Toddler" className="h-11 rounded-xl border-2 border-line bg-white px-3 text-sm" />
               <input data-testid="shoe-brand" aria-label="Footwear brand" value={shoe.footwear_brand} onChange={(e) => setShoe({ ...shoe, footwear_brand: e.target.value })} placeholder="Brand (optional)" className="h-11 rounded-xl border-2 border-line bg-white px-3 text-sm" />
             </div>
             <p className="text-[11px] text-ink-muted mt-2">Footwear is kept separate from clothing and never used to estimate body measurements.</p>
-          </Section>
+          </Section>}
           {errors.length > 0 && <div role="alert" data-testid="sizing-errors" className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-ink">{errors.map((e) => <p key={e}>{e}</p>)}</div>}
         </div>
         <footer className="px-5 py-4 border-t border-line bg-cream sm:rounded-b-3xl flex gap-2">
-          <button type="button" onClick={close} data-testid="sizing-cancel" className="h-12 px-5 rounded-full border-2 border-line text-ink-soft font-bold hover:border-brand/30">{dirty ? "Cancel sizing edits" : "Skip for now"}</button>
-          <button type="button" onClick={save} disabled={saving} data-testid="sizing-save" className="flex-1 h-12 rounded-full bg-brand text-white font-bold hover:bg-brand-hover disabled:opacity-60">{saving ? "Saving…" : "Save sizing"}</button>
+          <button type="button" onClick={close} data-testid="sizing-cancel" className="h-12 px-5 rounded-full border-2 border-line text-ink-soft font-bold hover:border-brand/30">{dirty ? "Cancel" : "Skip"}</button>
+          {step > 0 && <button type="button" onClick={() => setStep(step - 1)} data-testid="sizing-back" className="h-12 px-5 rounded-full border-2 border-line text-ink-soft font-bold hover:border-brand/30">Back</button>}
+          {step < 2 ? <button type="button" onClick={() => setStep(step + 1)} data-testid="sizing-next" className="flex-1 h-12 rounded-full bg-brand text-white font-bold hover:bg-brand-hover">Next</button> : <button type="button" onClick={save} disabled={saving} data-testid="sizing-save" className="flex-1 h-12 rounded-full bg-brand text-white font-bold hover:bg-brand-hover disabled:opacity-60">{saving ? "Saving…" : "Save sizing"}</button>}
         </footer>
       </div>
     </div>
