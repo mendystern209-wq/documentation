@@ -315,12 +315,8 @@ export default function FamilyDeals() {
       {catalogEmpty && !demoCount && (
         <div data-testid="prelaunch-collections-banner" className="rounded-3xl border border-blush bg-gradient-to-br from-white via-blush/40 to-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex-1">
-            <p className="font-heading font-extrabold text-lg text-ink">Family collections are personalized to your children's sizes.</p>
-            <p className="text-sm text-ink-soft mt-1">No set matches this exact selection. Browse the catalog piece by piece, or save this family search below — Ding Me alerts you when a set matches your family.</p>
-          </div>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <button onClick={() => navigate("/catalog")} data-testid="prelaunch-catalog-link" className="h-11 px-5 rounded-full bg-brand text-white font-bold text-sm hover:bg-brand-hover transition-all">Browse the catalog</button>
-            <button onClick={() => navigate(user ? "/family-profile" : "/auth")} data-testid="prelaunch-sizing-link" className="h-11 px-5 rounded-full border-2 border-brand/40 bg-white text-brand font-bold text-sm hover:bg-blush/50 transition-all">Set up your family's sizes</button>
+            <p className="font-heading font-extrabold text-lg text-ink">Family collections are personalized to your selected children.</p>
+            <p className="text-sm text-ink-soft mt-1">Choose the children and press Find Matching Sets. Save a search and Ding Me alerts you when a matching set is available.</p>
           </div>
         </div>
       )}
@@ -449,7 +445,7 @@ export default function FamilyDeals() {
         </div>
       )}
 
-      {results && results.results.length === 0 && (results.above_budget || []).length === 0 && results.catalog_count !== 0 && (
+      {!(criteria.child_ids || []).length && results && results.results.length === 0 && (results.above_budget || []).length === 0 && results.catalog_count !== 0 && (
         <div data-testid="zero-result-state" className="bg-white rounded-3xl border border-line p-8 text-center">
           <div className="w-14 h-14 rounded-2xl bg-blush text-brand flex items-center justify-center mx-auto mb-3"><ShoppingBag size={26} /></div>
           <p className="font-heading font-extrabold text-lg text-ink" data-testid="zero-result-message">{results.zero_message || "No complete matches are currently available for everyone selected."}</p>
@@ -602,9 +598,7 @@ function CollectionsShowcase({ canUnlock, onCard, suppressEmpty, onData, occasio
     );
   }
   if (filtered.length === 0 && suppressEmpty && !narrowed) return null;
-  if (collections.length === 0) {
-    return <div>{header}<LaunchState testid="collections-launch-state" /></div>;
-  }
+  if (collections.length === 0) return null;
   if (filtered.length === 0) {
     return (
       <div>
