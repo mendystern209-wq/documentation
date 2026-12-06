@@ -2,7 +2,9 @@ from pathlib import Path
 
 def rep(path, old, new):
     p=Path(path); s=p.read_text()
-    if old not in s: raise SystemExit(f'missing in {path}: {old[:80]!r}')
+    if old not in s:
+        if new in s: return
+        raise SystemExit(f'missing in {path}: {old[:80]!r}')
     p.write_text(s.replace(old,new,1))
 
 # 1) Know Me bounded measurement inputs
@@ -11,8 +13,8 @@ rep(p,'export const emptyChild = () => ({ nickname: "", gender: "", birthday: ""
 'export const emptyChild = () => ({ nickname: "", gender: "", birthday: "", age_bucket: "", knows_measurements: null, height: "", weight: "", relative_height: "", build: "", height_min: "", height_max: "", weight_min: "", weight_max: "", brand_sizes: [], fit_preference: "" });')
 rep(p,'height: h, weight: w, height_origin: h ? "measured" : "", weight_origin: w ? "measured" : "",',
 'height: h, weight: w, height_origin: h ? "measured" : "", weight_origin: w ? "measured" : "", height_min: c.height_min || "", height_max: c.height_max || "", weight_min: c.weight_min || "", weight_max: c.weight_max || "",')
-rep(p,'if (c.relative_height) bits.push(REL_HEIGHT.find(([v]) => v === c.relative_height)?.[1]); if (c.build) bits.push(`${BUILD.find(([v]) => v === c.build)?.[1] || ""} build`); }',
-'''if (c.relative_height) bits.push(REL_HEIGHT.find(([v]) => v === c.relative_height)?.[1]); if (c.build) bits.push(`${BUILD.find(([v]) => v === c.build)?.[1] || ""} build`); }
+rep(p,'if (c.relative_height) bits.push(REL_HEIGHT.find(([v]) => v === c.relative_height)?.[1]); if (c.build) bits.push(`${BUILD.find(([v]) => v === c.build)?.[1]} build`); }',
+'''if (c.relative_height) bits.push(REL_HEIGHT.find(([v]) => v === c.relative_height)?.[1]); if (c.build) bits.push(`${BUILD.find(([v]) => v === c.build)?.[1]} build`); }
   const hb=[c.height_min&&`not less than ${c.height_min} in`,c.height_max&&`not more than ${c.height_max} in`].filter(Boolean).join(", ");
   const wb=[c.weight_min&&`not less than ${c.weight_min} lb`,c.weight_max&&`not more than ${c.weight_max} lb`].filter(Boolean).join(", ");
   if (hb) bits.push(`height ${hb}`); if (wb) bits.push(`weight ${wb}`);''')
