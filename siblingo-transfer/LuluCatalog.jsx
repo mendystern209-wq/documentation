@@ -165,7 +165,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
       {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is sold out." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent("Lulu Kids")}`}>Find this size at other stores</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your family cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your family cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className="min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40">Add to family cart</button>
+          <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className="min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40">Add to cart</button>
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
         <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your boutique listing."); setNotice(""); return; } const r=addToListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not add this item."); setNotice(""); } }} aria-label={`Build a boutique listing with ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`add-listing-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Build boutique listing</button>
@@ -199,7 +199,7 @@ export default function LuluCatalog() {
     else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already in this child’s family cart.";
     else {
       setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100)}]}:r));
-      msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your family cart"}.`;
+      msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your cart"}.`;
     }
     setLookNotice(msg);
     return msg;
