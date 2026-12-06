@@ -60,7 +60,7 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
             <p className="mt-0.5">Choose an exact size, press <b className="text-ink">Add to listing</b>, and each piece appears below in the order it is worn.</p>
           </div>
         </div>
-        <div className="relative mt-3 h-36 rounded-2xl bg-blush/35 border border-line overflow-hidden" data-testid="builder-empty-layout" aria-label="Preview of the worn layout positions">
+        <div className="relative mt-3 h-44 rounded-2xl bg-blush/35 border border-line overflow-hidden" data-testid="builder-empty-layout" aria-label="Preview of the worn layout positions">
           {[["Hair accessory", "top-2"], ["Top", "top-9"], ["Skirt or pants", "top-[4.4rem]"], ["Socks or tights", "top-[6.4rem]"], ["Shoes", "bottom-2"]].map(([label, pos]) => (
             <span key={label} className={`absolute ${pos} left-1/2 -translate-x-1/2 rounded-full border border-dashed border-brand/30 bg-white/85 px-3 py-1 text-[11px] font-bold text-ink-muted`}>{label}</span>
           ))}
