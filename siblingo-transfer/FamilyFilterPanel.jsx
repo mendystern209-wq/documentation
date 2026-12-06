@@ -206,7 +206,7 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
   const seasonLabel = (SEASONS.find((o) => o.v === (criteria.season || "all_seasons")) || {}).label;
   const sleepLabel = criteria.sleepwear_style ? (SLEEPWEAR.find((o) => o.v === criteria.sleepwear_style) || {}).label : (user ? "Each child's preference" : "Either style (guest default)");
   const matchLabel = (MATCH.find((o) => o.v === criteria.match_type) || {}).label;
-  const lookLabel = criteria.complete_the_look ? `On · ${criteria.finishing_pieces.length || "no"} finishing ${criteria.finishing_pieces.length === 1 ? "piece" : "pieces"}` : "Off";
+  const lookLabel = criteria.finishing_pieces.length ? `${criteria.finishing_pieces.length} add-on${criteria.finishing_pieces.length === 1 ? "" : "s"}` : "None";
   const brandLabel = !criteria.specific_brand || criteria.brands.length === 0 ? "Any brand" : `${criteria.brand_mode === "only" ? "Only" : "Prefer"}: ${criteria.brands.join(", ")}`;
   const colorText = (criteria.colors || []).length ? criteria.colors.join(", ") : "Any colors";
   const budgetLabel = criteria.budget_amount ? `${criteria.budget_type === "per_child" ? "Per child" : "Whole family"} · $${Number(criteria.budget_amount).toLocaleString()}` : "No budget set";
@@ -265,13 +265,11 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
       </div>) },
     { id: "look", label: "Complete the Look", value: lookLabel, testid: "filter-look", body: (
       <div data-testid="complete-the-look-section">
-        <Opt role="switch" active={!!criteria.complete_the_look} onClick={() => set((cr) => ({ complete_the_look: !cr.complete_the_look }))} testid="complete-the-look-toggle" sub="Add finishing pieces; the most complete sets show first. Works with either matching style.">Complete the Look</Opt>
-        {criteria.complete_the_look && (
-          <div className="mt-2 flex flex-wrap gap-2 px-1" role="group" aria-label="Finishing pieces">
-            <Pill active={criteria.finishing_pieces.length === FINISHING.length} onClick={() => set((cr) => ({ finishing_pieces: cr.finishing_pieces.length === FINISHING.length ? [] : FINISHING.map((f) => f.v) }))} testid="finishing-select-all">Select all</Pill>
-            {FINISHING.map((f) => { const on = criteria.finishing_pieces.includes(f.v); return <Pill key={f.v} active={on} onClick={() => set((cr) => ({ finishing_pieces: on ? cr.finishing_pieces.filter((x) => x !== f.v) : [...cr.finishing_pieces, f.v] }))} testid={`finishing-${f.v}`}>{f.label}</Pill>; })}
-          </div>
-        )}
+        <p className="text-xs text-ink-soft px-1">Choose any finishing pieces you want added. Leave them all unpressed for none.</p>
+        <div className="mt-2 flex flex-wrap gap-2 px-1" role="group" aria-label="Finishing pieces">
+          <Pill active={criteria.finishing_pieces.length === FINISHING.length} onClick={() => set((cr) => { const all = cr.finishing_pieces.length === FINISHING.length; const next = all ? [] : FINISHING.map((f) => f.v); return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid="finishing-select-all">Select all</Pill>
+          {FINISHING.map((f) => { const on = criteria.finishing_pieces.includes(f.v); return <Pill key={f.v} active={on} onClick={() => set((cr) => { const next = on ? cr.finishing_pieces.filter((x) => x !== f.v) : [...cr.finishing_pieces, f.v]; return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid={`finishing-${f.v}`}>{f.label}</Pill>; })}
+        </div>
         <More id="finishing-more">Finishing pieces are optional — they never replace a missing main outfit or drop a child. Only pieces appropriate for the selected children and supported by the listing are shown. Finishing pieces come from approved head-to-toe sets only; sets still awaiting owner approval are not counted.</More>
       </div>) },
     { id: "colors", label: "Colors", value: colorText, testid: "filter-colors", body: (
