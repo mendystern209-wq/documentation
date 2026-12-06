@@ -1,0 +1,223 @@
+diff --git a/frontend/src/components/BrandMultiSelect.jsx b/frontend/src/components/BrandMultiSelect.jsx
+index 9bf1329..6cf6770 100644
+--- a/frontend/src/components/BrandMultiSelect.jsx
++++ b/frontend/src/components/BrandMultiSelect.jsx
+@@ -29,7 +29,7 @@ export function BrandMultiSelect({ value, onChange, testidPrefix = "brand", opti
+   if (all.length === 0) {
+     return (
+       <div className="mt-2 rounded-2xl border border-line bg-cream/50 p-3 text-xs text-ink-soft" data-testid={`${testidPrefix}-${state === "error" ? "error" : state === "no_children" ? "no-children" : "none"}`} role={state === "error" ? "alert" : undefined}>
+-        {message || fetchedMsg || "No brand currently has approved live listings for this selection."}
++        {message || fetchedMsg || "No matching brands yet."}
+         {state === "error" && onRetry && <button type="button" onClick={onRetry} data-testid={`${testidPrefix}-retry`} className="ml-2 inline-flex min-h-[32px] items-center rounded-full border border-brand px-3 font-bold text-brand bg-white">Try again</button>}
+         {state !== "no_children" && sel.length > 0 && <p className="mt-1 text-ink-muted">Previously chosen: {sel.join(", ")} — not applied to this search.</p>}
+       </div>
+@@ -63,7 +63,7 @@ export function BrandMultiSelect({ value, onChange, testidPrefix = "brand", opti
+         />
+       </div>
+       <p className="text-xs text-ink-soft mt-1" data-testid={`${testidPrefix}-count`}>{listingMode
+-        ? `${all.length} brand${all.length === 1 ? "" : "s"} with approved live listings${ready ? " covering this selection" : " on Siblingo today"}.`
++        ? `${all.length} brand${all.length === 1 ? "" : "s"} available${ready ? " for this selection" : ""}.`
+         : (verifiedCount ? `${verifiedCount} brand${verifiedCount === 1 ? "" : "s"} with a verified official chart for this selection.${pendingCount ? ` ${pendingCount} additional chart references are included.` : ""}` : `No brand has a verified official chart for this selection.`)}</p>
+       <div className="mt-2 max-h-56 overflow-y-auto rounded-2xl border border-line divide-y divide-line" role="listbox" aria-label="Brands">
+         {filtered.map((b) => {
+@@ -91,7 +91,7 @@ export function BrandMultiSelect({ value, onChange, testidPrefix = "brand", opti
+                 {!ready && b.capability && <span className={`text-[10px] font-semibold ${b.capability === "suggested_fit" ? "text-success" : b.capability === "size_guide" ? "text-ink-muted" : "text-gold-text"}`} data-testid={`${testidPrefix}-cap-${b.name}`}>{b.capability === "suggested_fit" ? "Official chart guidance" : (b.coverage_text || CAP_LABEL[b.capability])}</span>}
+                 {b.label && <span className={`text-[10px] font-semibold ${b.tier === "verified" ? "text-ink-muted" : "text-gold-text"}`} data-testid={`${testidPrefix}-label-${b.name}`}>{b.label}{b.chart_reference ? " · size-chart reference available" : ""}</span>}
+               </span>
+-              {b.selectable && (on ? <Check size={16} className="text-brand shrink-0" /> : <span className={`text-[10px] font-semibold shrink-0 text-right ${b.tier === "pending_owner_verification" ? "text-gold-text" : "text-success"}`} data-testid={`${testidPrefix}-tier-${b.name}`}>{listingMode ? (b.set_count != null ? `${b.set_count} ${b.set_count === 1 ? "set" : "sets"}` : "Live listings") : b.tier === "pending_owner_verification" ? "Chart review" : b.recommendation_ready === false ? "Verified chart · reference only" : "Official chart"}</span>)}
++              {b.selectable && (on ? <Check size={16} className="text-brand shrink-0" /> : <span className={`text-[10px] font-semibold shrink-0 text-right ${b.tier === "pending_owner_verification" ? "text-gold-text" : "text-success"}`} data-testid={`${testidPrefix}-tier-${b.name}`}>{listingMode ? (b.set_count != null ? `${b.set_count} ${b.set_count === 1 ? "set" : "sets"}` : "Available") : b.tier === "pending_owner_verification" ? "Chart review" : b.recommendation_ready === false ? "Size chart" : "Official chart"}</span>)}
+             </button>
+           );
+         })}
+diff --git a/frontend/src/components/SetupAssistant.jsx b/frontend/src/components/SetupAssistant.jsx
+index 5661aa4..007474f 100644
+--- a/frontend/src/components/SetupAssistant.jsx
++++ b/frontend/src/components/SetupAssistant.jsx
+@@ -4,7 +4,7 @@ import { toast } from "sonner";
+ import api from "../lib/apiClient";
+ import { AGE_BUCKETS, BUILD, CLOTHING_TYPES, COUNT_CHOICES, FIT, REL_HEIGHT, ageMonths, emptyChild, parseCount, sortOldestFirst, summaryLine, toFamilyChild } from "../lib/setupAssistant";
+ 
+-const STEPS = ["name", "gender", "birthday", "knows", "measure", "relheight", "bounds", "build", "brands", "fit"];
++const STEPS = ["name", "gender", "birthday", "knows", "measure", "bounds", "build", "brands", "fit"];
+ const LABEL = { name: "Name", gender: "Boy or girl", birthday: "Birthday", knows: "Measurements", measure: "Height & weight", relheight: "Height", bounds: "Height & weight guide", build: "Build", brands: "Brand sizes", fit: "Fit" };
+ 
+ export function MascotInvite({ onStart, hasFamily }) {
+@@ -60,9 +60,16 @@ function adjustedGuide(kid, prefix) {
+ function BoundLine({ kid, update, prefix, label, unit, min, max }) {
+   const guide = adjustedGuide(kid, prefix);
+   const avg = Math.round(guide.value * 2) / 2;
++  const outerSpan = Math.max(1, max - min);
++  const baseHalfSpan = Math.max(10, Math.ceil((outerSpan / 4) / 5) * 5);
++  const entered = [kid[`${prefix}_min`], kid[`${prefix}_max`]].map((v) => parseFloat(v)).filter((v) => Number.isFinite(v));
++  const neededHalfSpan = entered.reduce((widest, v) => Math.max(widest, Math.abs(v - avg)), baseHalfSpan);
++  const halfSpan = Math.ceil(neededHalfSpan * 2) / 2;
++  const viewMin = avg - halfSpan;
++  const viewMax = avg + halfSpan;
+   const ticks = [];
+-  for (let t = Math.ceil(min / 5) * 5; t <= max; t += 5) ticks.push(t);
+-  const pos = (v) => `${Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100))}%`;
++  for (let t = Math.ceil(viewMin / 5) * 5; t <= viewMax; t += 5) ticks.push(t);
++  const pos = (v) => `${Math.max(0, Math.min(100, ((v - viewMin) / (viewMax - viewMin)) * 100))}%`;
+   const cleanNumber = (v) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+   return (
+     <div className="rounded-2xl bg-white border border-line p-3 space-y-3" data-testid={`assistant-${prefix}-bounds`}>
+@@ -82,13 +89,13 @@ function BoundLine({ kid, update, prefix, label, unit, min, max }) {
+               <p className="text-[11px] font-bold text-ink">{current ? `${current} ${unit}` : "not set"}</p>
+             </div>
+             <input
+-              type="range" min={min} max={max} step="0.5" value={sliderValue}
++              type="range" min={viewMin} max={viewMax} step="0.5" value={sliderValue}
+               onChange={(e) => update({ [keyName]: e.target.value })}
+               aria-label={`${label} ${bLabel}`} data-testid={`assistant-${prefix}-${bound}-slider`}
+               className="w-full h-2 accent-brand cursor-pointer"
+             />
+             <div className="relative h-7" aria-hidden="true">
+-              {ticks.map((t) => { const labelStep = max - min > 80 ? 20 : 5; return <span key={t} className="absolute top-0 -translate-x-1/2 text-[9px] text-ink-muted" style={{ left: pos(t) }}><span className="block h-2 w-px bg-line mx-auto" />{t % labelStep === 0 ? t : ""}</span>; })}
++              {ticks.map((t) => { const labelStep = viewMax - viewMin > 80 ? 20 : 5; return <span key={t} className="absolute top-0 -translate-x-1/2 text-[9px] text-ink-muted" style={{ left: pos(t) }}><span className="block h-2 w-px bg-line mx-auto" />{t % labelStep === 0 ? t : ""}</span>; })}
+               <span className="absolute top-0 -translate-x-1/2" style={{ left: pos(avg) }}><span className="block h-3 w-0.5 bg-brand mx-auto" /><span className="block text-[9px] font-bold text-brand mt-2">avg</span></span>
+             </div>
+             <div className="flex items-center gap-2">
+@@ -175,7 +182,7 @@ export function SetupAssistant({ onClose, onSaved, existingChildren = [] }) {
+   };
+ 
+   const total = kids.length;
+-  const progress = phase === "count" ? 0 : phase === "review" || phase === "saving" ? 100 : Math.round(((idx * STEPS.length + step) / (total * STEPS.length)) * 100);
++  const progress = phase === "count" ? 0 : phase === "review" || phase === "saving" ? 100 : Math.round((step / STEPS.length) * 100);
+   return (
+     <div className="fixed inset-0 z-50 bg-ink/40 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="assistant-title" data-testid="assistant-dialog">
+       <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-cream shadow-lift p-4 sm:p-6 space-y-4">
+@@ -192,7 +199,7 @@ export function SetupAssistant({ onClose, onSaved, existingChildren = [] }) {
+ 
+         {phase === "count" && (
+           <div className="space-y-3">
+-            <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">Lovely. How many children am I setting up today?</p>
++            <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">How many children am I setting up today?</p>
+             <Quick options={COUNT_CHOICES.map((c) => [c, c])} testid="assistant-count" onPick={(v) => { if (v === "6+") setTyped("6"); else startKids(parseInt(v, 10)); }} />
+             <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); const n = parseCount(typed) ?? (await interpret("count")); if (parseCount(n)) startKids(parseCount(n)); }}>
+               <input value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" placeholder="or type a number" aria-label="Number of children" data-testid="assistant-count-input" className="ainput h-11 flex-1" />
+@@ -204,7 +211,7 @@ export function SetupAssistant({ onClose, onSaved, existingChildren = [] }) {
+         {phase === "child" && kid && (
+           <div className="space-y-3">
+             {key === "name" && (<>
+-              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">{idx === 0 ? "Let's start with your oldest. What do you call them?" : "Next child — what's their name or nickname?"}</p>
++              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">{idx === 0 ? "What's the name of the oldest child?" : "Next child — what's their name or nickname?"}</p>
+               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); next({ nickname: typed.trim() || kid.nickname }); }}>
+                 <input autoFocus value={typed || kid.nickname} onChange={(e) => setTyped(e.target.value)} maxLength={30} placeholder="Name or nickname" aria-label="Child name" data-testid="assistant-name-input" className="ainput h-12 flex-1 text-base" />
+                 <button type="submit" className="h-12 px-4 rounded-full bg-brand text-white text-sm font-bold" data-testid="assistant-name-submit">Next</button>
+@@ -225,7 +232,7 @@ export function SetupAssistant({ onClose, onSaved, existingChildren = [] }) {
+               {kid.age_bucket && !kid.birthday && <Quick options={AGE_BUCKETS} testid="assistant-age" onPick={(v) => next({ age_bucket: v, birthday: "" })} />}
+             </>)}
+             {key === "knows" && (<>
+-              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">Do you happen to know {kid.nickname}'s height or weight? Totally fine if not.</p>
++              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">Do you know {kid.nickname}'s height or weight? These details help us give you a much better sizing guide. If you do not know them right now, you can continue and add them later.</p>
+               <Quick options={[["yes", "Yes, I know them"], ["no", "Not right now"]]} testid="assistant-knows" onPick={(v) => next({ knows_measurements: v === "yes" })} />
+             </>)}
+             {key === "measure" && (<>
+@@ -251,7 +258,7 @@ export function SetupAssistant({ onClose, onSaved, existingChildren = [] }) {
+               <Quick options={BUILD} testid="assistant-build" onPick={(v) => next({ build: v })} />
+             </>)}
+             {key === "brands" && (<>
+-              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">Any brand sizes {kid.nickname} wears right now? Add what you know — or skip.</p>
++              <p className="rounded-2xl bg-white border border-line p-3 text-sm text-ink" data-testid="assistant-q">Is there a brand size that fits {kid.nickname} especially well? We can use it as a reference when comparing sizing charts. Add what you know, or skip.</p>
+               {kid.brand_sizes.length > 0 && <ul className="text-xs text-ink space-y-1" data-testid="assistant-brands-list">{kid.brand_sizes.map((b, i) => <li key={i} className="flex justify-between gap-2 rounded-xl bg-white border border-line px-3 py-2"><span>{b.brand || "Brand not stated"} · {CLOTHING_TYPES.find(([v]) => v === b.clothing_type)?.[1]} · <b>{b.size}</b></span><button type="button" onClick={() => update({ brand_sizes: kid.brand_sizes.filter((_, j) => j !== i) })} className="underline" data-testid={`assistant-brand-remove-${i}`}>Remove</button></li>)}</ul>}
+               <div className="grid grid-cols-3 gap-2">
+                 <input value={brandDraft.brand} onChange={(e) => setBrandDraft({ ...brandDraft, brand: e.target.value })} placeholder="Brand" aria-label="Brand" data-testid="assistant-brand-input" className="ainput h-11" />
+diff --git a/frontend/src/components/sizing/SizingDialog.jsx b/frontend/src/components/sizing/SizingDialog.jsx
+index 09c7e35..ef578de 100644
+--- a/frontend/src/components/sizing/SizingDialog.jsx
++++ b/frontend/src/components/sizing/SizingDialog.jsx
+@@ -36,7 +36,16 @@ export function SizingDialog({ child, brands, ctOptions, availability, onSaved,
+   const [shoe, setShoe] = useState({ footwear_size: child.footwear_size || "", footwear_system: child.footwear_system || "", footwear_brand: child.footwear_brand || "" });
+   const [saving, setSaving] = useState(false);
+   const [errors, setErrors] = useState([]);
+-  useEffect(() => { api.get(`/family/children/${child.id}/measurements`).then((r) => { setProf(r.data); setMDraft(emptyDraftFromProfile(r.data.measurement_profile)); }).catch(() => setProf({ measurement_profile: [] })); }, [child.id]);
++  useEffect(() => {
++    api.get("/family/children/" + child.id + "/measurements").then((r) => {
++      setProf(r.data);
++      const base = emptyDraftFromProfile(r.data.measurement_profile);
++      (r.data.unconfirmed_card_values || []).forEach((u) => {
++        if (base[u.key] === undefined) base[u.key] = { key: u.key, value: u.value, unit: u.unit, dirty: false };
++      });
++      setMDraft(base);
++    }).catch(() => setProf({ measurement_profile: [] }));
++  }, [child.id]);
+   const legacy = (prof?.unconfirmed_card_values || []).filter((u) => !(prof?.measurement_profile || []).some((m) => m.key === u.key));
+   const { support } = useGarments(child.type);
+   const guideUnavailable = (r) => r.brand && r.clothing_type && !((support[r.clothing_type]?.brands || []).includes(r.brand));
+diff --git a/frontend/src/index.css b/frontend/src/index.css
+index 64d9a17..c00bc10 100644
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -72,3 +72,8 @@ body {
+ 
+ /* Legacy Sizing pages are read-only: every control inside is disabled and visibly muted */
+ fieldset.legacy-readonly button, fieldset.legacy-readonly input, fieldset.legacy-readonly select, fieldset.legacy-readonly textarea, fieldset.legacy-readonly label[for] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
++
++/* Shared form inputs: keep text left-aligned with a visible caret and comfortable padding. */
++.ainput{width:100%;min-height:2.75rem;padding:0 .9rem;border-radius:.9rem;border:2px solid #F4E3E6;background:#FFF9FA;outline:none;font-size:.9rem;color:#342A2D;text-align:left;caret-color:#FF4D6D}
++.ainput::placeholder{color:#A89096;opacity:1}
++.ainput:focus{border-color:#FF4D6D;box-shadow:0 0 0 3px rgba(255,77,109,.12)}
+diff --git a/frontend/src/pages/MyUptoo.jsx b/frontend/src/pages/MyUptoo.jsx
+index af388df..a861298 100644
+--- a/frontend/src/pages/MyUptoo.jsx
++++ b/frontend/src/pages/MyUptoo.jsx
+@@ -34,12 +34,6 @@ export default function MyUptoo() {
+       <MascotInvite onStart={() => setAssistant(true)} hasFamily={!!family?.children?.length} />
+       {assistant && <SetupAssistant existingChildren={family?.children || []} onClose={() => setAssistant(false)} onSaved={(fam) => { setFamily(fam); setAssistant(false); }} />}
+       <FollowingSection user={user} />
+-      {PRELAUNCH_FREE && (
+-        <div className="bg-blush/60 rounded-3xl border border-line p-5" data-testid="me-prelaunch-note">
+-          <p className="font-heading font-extrabold text-base text-ink">Your family, sizes and preferences.</p>
+-          <p className="text-sm text-ink-soft mt-1">Keep sizing details and notification preferences in one place. Matches for saved searches appear in Ding Me, with email delivery available per search when enabled.</p>
+-        </div>
+-      )}
+       {!PRELAUNCH_FREE && !premium && (
+         <button onClick={() => navigate("/upgrade")} data-testid="me-upgrade-btn" className="w-full bg-brand rounded-3xl shadow-card p-6 text-left text-white hover:shadow-lift hover:-translate-y-0.5 transition-all flex items-center justify-between">
+           <div>
+@@ -90,8 +84,8 @@ function FollowingSection({ user }) {
+   const feedLine = (it) => <span className="min-w-0 truncate"><b>{it.look.contributor.display_name}</b> published “{it.look.name}” on {it.collection_name} (rev {it.revision}){it.is_demo ? " · demo" : ""}</span>;
+   return (
+     <div className="bg-white rounded-3xl border border-line shadow-soft p-6 space-y-3" data-testid="me-following">
+-      <div><h3 className="font-heading font-bold text-lg text-ink flex items-center gap-2"><Users size={18} className="text-brand" /> Contributors you follow</h3><p className="text-sm text-ink-muted mt-1">Your family details, sizes and contact information stay private. Contributors see only the public looks you choose to follow.</p></div>
+-      {f === null ? null : f.length === 0 ? <p className="text-sm text-ink-muted" data-testid="me-following-empty">You aren't following anyone yet. Find contributors on any collection's community looks.</p> : (
++      <div><h3 className="font-heading font-bold text-lg text-ink flex items-center gap-2"><Users size={18} className="text-brand" /> Family outfit curators you follow</h3><p className="text-sm text-ink-muted mt-1">Independent curators build head-to-toe family looks and earn commission on sales. Follow the tastes you like. Your family details stay private.</p></div>
++      {f === null ? null : f.length === 0 ? <p className="text-sm text-ink-muted" data-testid="me-following-empty">You are not following any curators yet. Find people whose taste you like on community looks.</p> : (
+         <ul className="space-y-2">{f.map((c) => <li key={c.handle} className="flex items-center justify-between gap-3 rounded-2xl border border-line p-3" data-testid={`me-following-${c.handle}`}><div className="flex items-center gap-3 min-w-0"><span className="h-10 w-10 rounded-full bg-brand text-white font-heading font-black text-sm flex items-center justify-center shrink-0">{c.initials}</span><div className="min-w-0"><p className="font-bold text-ink text-sm truncate">{c.display_name}</p><p className="text-xs text-ink-muted">@{c.handle} · {c.approved_looks} approved look{c.approved_looks === 1 ? "" : "s"}</p><select value={c.mode || "all"} onChange={(e) => setMode(c.handle, e.target.value)} data-testid={`follow-mode-${c.handle}`} aria-label="Following feed preference" className="mt-1 h-8 rounded-full border border-line bg-white px-2 text-xs"><option value="all">All new looks</option><option value="matching">Only matching my saved searches</option></select><label className="mt-1 flex items-center gap-1.5 text-xs text-ink-soft"><input type="checkbox" checked={!!c.ding_alerts} onChange={(e) => setDing(c.handle, e.target.checked)} data-testid={`follow-ding-${c.handle}`} className="accent-brand" /> Also ding me in-app (Ding Me) for new looks</label></div></div><button onClick={() => navigate(`/u/${c.handle}`)} data-testid={`me-explore-${c.handle}`} className="h-9 px-3 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:text-brand shrink-0">Explore</button></li>)}</ul>
+       )}
+       {feed && (feed.items.length > 0 || (feed.withheld || []).length > 0) && <div data-testid="me-feed"><p className="text-xs font-bold text-ink mt-2">Following feed <span className="text-ink-muted font-semibold">· in-app only</span></p>
+@@ -99,7 +93,7 @@ function FollowingSection({ user }) {
+         {(feed.withheld || []).length > 0 && <div className="mt-2" data-testid="me-feed-withheld"><p className="text-[11px] font-bold text-ink-muted">Not shown as matches ({feed.withheld.length}) — “Only matching” needs evidence for every rule of your saved searches</p><ul className="mt-1 space-y-1">{feed.withheld.slice(0, 6).map((it) => <li key={it.id} className="text-xs flex items-center justify-between gap-2 rounded-2xl border border-dashed border-line p-2 text-ink-soft" data-testid={`feed-withheld-${it.id}`}><span className="min-w-0"><span className="block truncate">{feedLine(it)}</span><span className="block text-ink-muted" data-testid={`feed-withheld-reason-${it.id}`}>{it.status === "insufficient_evidence" ? "Insufficient evidence" : "Not a match"} · {it.detail}</span></span><button onClick={() => navigate(it.look.public_url || `/c/${it.look.collection_id}?look=${it.look.id}`)} className="h-8 px-3 rounded-full border border-line bg-white text-xs font-bold shrink-0">Open anyway</button></li>)}</ul></div>}
+       </div>}
+       <div className="flex flex-wrap gap-2 pt-1">
+-        <button onClick={() => navigate("/studio")} data-testid="me-studio-link" className="h-10 px-4 rounded-full bg-brand text-white text-xs font-bold">My contributor studio</button>
++        <button onClick={() => navigate("/studio")} data-testid="me-studio-link" className="h-10 px-4 rounded-full bg-brand text-white text-xs font-bold">My curator studio</button>
+         {(user.affiliate || user.role === "admin") && <button onClick={() => navigate("/partner-desk")} data-testid="me-partner-desk-link" className="h-10 px-4 rounded-full border border-line bg-white text-xs font-bold text-ink-soft">Partner desk</button>}
+       </div>
+     </div>
+@@ -194,7 +188,7 @@ function NotificationPrefs({ user, refresh }) {
+     <div className="bg-white rounded-3xl border border-line shadow-soft p-6 space-y-4" data-testid="notify-prefs">
+       <div>
+         <h3 className="font-heading font-bold text-lg text-ink flex items-center gap-2"><Bell size={18} className="text-brand" /> How should we notify you?</h3>
+-        <p className="text-sm text-ink-muted mt-1">Choose how you prefer to receive account notifications.</p>
++        <p className="text-sm text-ink-muted mt-1">Choose what works best for you.</p>
+       </div>
+ 
+       <div className="grid sm:grid-cols-3 gap-2">
+@@ -259,7 +253,7 @@ function NotificationPrefs({ user, refresh }) {
+         <Check size={16} /> {saving ? "Saving…" : "Save preferences"}
+       </button>
+       <p className="text-xs text-ink-muted text-center" data-testid="notify-delivery-note">
+-        Saved-search digests are controlled per search in Ding Me. Account emails such as password resets and contact replies are sent separately.{smsLive && <> SMS alerts follow the same per-search control.</>}
++        Search updates are controlled in Ding Me.{smsLive && <> SMS alerts use the same controls.</>}
+       </p>
+     </div>
+   );
+@@ -294,7 +288,7 @@ function FavoriteBrands({ user, refresh }) {
+     <div className="bg-white rounded-3xl border border-line shadow-soft p-6 space-y-4" data-testid="favorite-brands">
+       <div>
+         <h3 className="font-heading font-bold text-lg text-ink flex items-center gap-2"><Star size={18} className="text-brand" /> Preferred brands</h3>
+-        <p className="text-sm text-ink-muted mt-1">Only brands with approved live listings on Siblingo today (family sets or the catalog). A size-chart note is shown where one exists — it is reference only, not availability. We'll prefill them when you use Specific Brand in a search — you can always change them just for that search.</p>
++        <p className="text-sm text-ink-muted mt-1">Choose the brands you trust. We use them to tailor your search results.</p>
+       </div>
+ 
+       <BrandMultiSelect value={brands} onChange={setBrands} testidPrefix="fav-brand" />
