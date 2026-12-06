@@ -23,6 +23,78 @@ export function outfitLayer(item) {
 
 const dollars = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 
+const cutoutCache = new Map();
+
+function lightNeutral(data, o) {
+  const r = data[o], g = data[o + 1], b = data[o + 2];
+  const hi = Math.max(r, g, b), lo = Math.min(r, g, b);
+  return r > 222 && g > 222 && b > 222 && hi - lo < 22;
+}
+
+function makeCutout(img) {
+  const scale = Math.min(1, 700 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+  const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  const image = ctx.getImageData(0, 0, w, h);
+  const data = image.data;
+  const visited = new Uint8Array(w * h);
+  const stack = [];
+  const push = (x, y) => {
+    const p = y * w + x;
+    if (!visited[p] && lightNeutral(data, p * 4)) {
+      visited[p] = 1;
+      stack.push(p);
+    }
+  };
+  for (let x = 0; x < w; x += 1) { push(x, 0); push(x, h - 1); }
+  for (let y = 0; y < h; y += 1) { push(0, y); push(w - 1, y); }
+  while (stack.length) {
+    const p = stack.pop();
+    data[p * 4 + 3] = 0;
+    const x = p % w, y = Math.floor(p / w);
+    if (x > 0) push(x - 1, y);
+    if (x < w - 1) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y < h - 1) push(x, y + 1);
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function useCutoutImage(src) {
+  const [readySrc, setReadySrc] = React.useState(src ? cutoutCache.get(src) : null);
+  React.useEffect(() => {
+    let live = true;
+    if (!src) { setReadySrc(null); return undefined; }
+    if (cutoutCache.has(src)) { setReadySrc(cutoutCache.get(src)); return undefined; }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const cutout = makeCutout(img);
+        cutoutCache.set(src, cutout);
+        if (live) setReadySrc(cutout);
+      } catch {
+        if (live) setReadySrc(src);
+      }
+    };
+    img.onerror = () => { if (live) setReadySrc(src); };
+    img.src = src;
+    return () => { live = false; };
+  }, [src]);
+  return readySrc || src;
+}
+
+function ProductImage({ item, className }) {
+  const src = useCutoutImage(item.image_url);
+  return <img src={src} alt={item.name} className={className} draggable="false" />;
+}
+
 function FloatingPiece({ item, slot, index, count, onRemove, testPrefix = "outfit-item" }) {
   const centerOffset = count > 1 ? (index - (count - 1) / 2) * slot.spread : 0;
   const scale = count > 1 ? (index === 0 ? 0.9 : 0.72) : 1;
@@ -38,10 +110,9 @@ function FloatingPiece({ item, slot, index, count, onRemove, testPrefix = "outfi
   return (
     <figure className="absolute m-0" style={style} data-testid={`${testPrefix}-${item.key || item.name}`} title={item.name}>
       {item.image_url ? (
-        <img
-          src={item.image_url}
-          alt={item.name}
-          className="h-full w-full object-contain mix-blend-multiply drop-shadow-[0_10px_14px_rgba(70,30,60,0.16)]"
+        <ProductImage
+          item={item}
+          className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(70,30,60,0.16)]"
         />
       ) : (
         <figcaption className="h-full w-full flex items-center justify-center text-center text-[11px] font-semibold text-ink leading-tight">
@@ -74,7 +145,7 @@ function OtherPiece({ item, index, onRemove }) {
   return (
     <figure className="absolute m-0" style={style} data-testid={`outfit-item-${item.key || item.name}`} title={item.name}>
       {item.image_url ? (
-        <img src={item.image_url} alt={item.name} className="h-full w-full object-contain mix-blend-multiply drop-shadow-[0_8px_10px_rgba(70,30,60,0.14)]" />
+        <ProductImage item={item} className="h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(70,30,60,0.14)]" />
       ) : (
         <figcaption className="h-full w-full flex items-center justify-center text-center text-[10px] font-semibold text-ink leading-tight">{item.name}</figcaption>
       )}
