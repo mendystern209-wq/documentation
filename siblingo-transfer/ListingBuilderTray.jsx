@@ -56,8 +56,8 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
         <div className="flex items-start gap-3">
           <Shirt size={18} className="text-brand shrink-0 mt-0.5" aria-hidden="true" />
           <div>
-            <p className="font-bold text-ink">Your head-to-toe layout starts here.</p>
-            <p className="mt-0.5">Choose an exact size, press <b className="text-ink">Add to listing</b>, and each piece appears below in the order it is worn.</p>
+            <p className="font-bold text-ink">Your boutique listing layout starts here.</p>
+            <p className="mt-0.5">Choose an exact size, press <b className="text-ink">Build boutique listing</b>, and each piece appears below in the order it is worn.</p>
           </div>
         </div>
         <div className="mt-3 rounded-2xl bg-blush/35 border border-line overflow-hidden" data-testid="builder-empty-layout" aria-label="Preview of the worn layout positions">

@@ -82,14 +82,14 @@ function RainbowColorPicker({ value, onChange }) {
   };
   const chipLabel = (hex) => hex.startsWith("#") ? describeShade(hex) : hex;
   return <fieldset className="rounded-xl border border-line bg-white p-2 space-y-2" data-testid="rainbow-color-picker">
-    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">slide to the exact shade · choose up to 3</span></legend>
+    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">first choose the color, then slide the same color deeper or lighter · choose up to 3</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
         <input type="range" min="0" max="359" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: "linear-gradient(90deg,hsl(0 85% 52%),hsl(35 90% 50%),hsl(60 85% 48%),hsl(135 65% 38%),hsl(205 80% 48%),hsl(250 65% 48%),hsl(300 70% 50%),hsl(345 85% 55%),hsl(359 85% 52%))" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,#050505,hsl(${hue} 78% 52%),#ffffff)` }} />
-      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper</span><span>lighter</span></div>
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,#050505 0%,hsl(${hue} 78% 25%) 22%,hsl(${hue} 78% 52%) 50%,hsl(${hue} 65% 78%) 78%,#ffffff 100%)` }} />
+      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">Main color</option><option value="accent">Also in the piece</option></select>
@@ -132,7 +132,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   async function verify() {
-    if (!variant) { setError("Choose an exact size first, and we'll check it for you."); setNotice(""); return; }
+    if (!variant) { setError("Choose a size so we can check availability for you."); setNotice(""); return; }
     setBusy(true); setError(""); setNotice(""); setCheckedVariant("");
     try { const { data } = await api.get(`/lulu/products/${p.handle}/availability`); setP(data); setCheckedVariant(selected); }
     catch (e) { setError(e.response?.data?.detail || "Could not check store stock. Please try again."); }
@@ -164,12 +164,11 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
       </div>
       {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is sold out." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent("Lulu Kids")}`}>Find this size at other stores</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
-        {!selected && <p className="text-[11px] text-ink-soft" data-testid={`choose-size-hint-${p.handle}`}>Choose an exact size to add it or check stock.</p>}
         <div className="grid grid-cols-2 gap-1.5">
-          <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose an exact size first, and we'll add it for you."); setNotice(""); return; } const r=addToListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not add this item."); setNotice(""); } }} aria-label={`Add ${p.title}${variant ? ` size ${variant.size}` : ""} to your listing`} data-testid={`add-listing-${p.handle}`} className="min-h-9 border border-line rounded-full py-1.5 text-sm font-bold disabled:opacity-40">Add to listing</button>
+          <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your family cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your family cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className="min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40">Add to family cart</button>
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
-        <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose an exact size first, and we'll add it to the family look for you."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to the family look."); setError(""); }} aria-label={`Save ${p.title} to ${targetLabel || "family look"}`} data-testid={`add-family-look-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Save to family look</button>
+        <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your boutique listing."); setNotice(""); return; } const r=addToListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not add this item."); setNotice(""); } }} aria-label={`Build a boutique listing with ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`add-listing-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Build boutique listing</button>
         {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
         {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
@@ -195,12 +194,12 @@ export default function LuluCatalog() {
   const [lookNotice,setLookNotice] = useState("");
   const addToLook=(product,variant)=>{
     let msg;
-    if((look.find(r=>r.id===target)?.items.length || 0)>=8) msg="Use up to 8 items for each child.";
-    else if(look.flatMap(r=>r.items).length>=40) msg="Your look can hold up to 40 items.";
-    else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already saved for this child.";
+    if((look.find(r=>r.id===target)?.items.length || 0)>=8) msg="Use up to 8 items in each child’s family cart.";
+    else if(look.flatMap(r=>r.items).length>=40) msg="Your family cart can hold up to 40 items.";
+    else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already in this child’s family cart.";
     else {
       setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100)}]}:r));
-      msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your look"}.`;
+      msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your family cart"}.`;
     }
     setLookNotice(msg);
     return msg;
@@ -267,7 +266,7 @@ export default function LuluCatalog() {
       <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
       {accessoriesOpen && <AccessoriesPanel builder={builder} setBuilder={setBuilder} onAdd={addToListing} />}
     </div>
-    <details open={lookOpen} onToggle={e=>setLookOpen(e.currentTarget.open)} className="mb-5" id="family-look"><summary className="font-bold text-base min-h-11 cursor-pointer text-ink">Family shopping look · {look.flatMap(r=>r.items).length} items saved in this browser</summary><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></details>
+    <details open={lookOpen} onToggle={e=>setLookOpen(e.currentTarget.open)} className="mb-5" id="family-look"><summary className="font-bold text-base min-h-11 cursor-pointer text-ink">Family cart & outfit layout · {look.flatMap(r=>r.items).length} items saved in this browser</summary><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></details>
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}
     <div id="lulu-filters" className="bg-white border border-line rounded-2xl p-2.5 md:p-3 mb-4 space-y-2">
       <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder="Search a style, color or product name" value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
