@@ -127,11 +127,13 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [checkedVariant, setCheckedVariant] = useState("");
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   async function verify() {
-    setBusy(true); setError(""); setCheckedVariant("");
+    if (!variant) { setError("Choose an exact size first, and we'll check it for you."); setNotice(""); return; }
+    setBusy(true); setError(""); setNotice(""); setCheckedVariant("");
     try { const { data } = await api.get(`/lulu/products/${p.handle}/availability`); setP(data); setCheckedVariant(selected); }
     catch (e) { setError(e.response?.data?.detail || "Could not check store stock. Please try again."); }
     finally { setBusy(false); }
@@ -164,12 +166,13 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
       <div className="mt-auto pt-1 space-y-1.5">
         {!selected && <p className="text-[11px] text-ink-soft" data-testid={`choose-size-hint-${p.handle}`}>Choose an exact size to add it or check stock.</p>}
         <div className="grid grid-cols-2 gap-1.5">
-          <button disabled={!variant || busy} onClick={()=>addToListing(p,variant)} aria-label={`Add ${p.title}${variant ? ` size ${variant.size}` : ""} to your listing`} data-testid={`add-listing-${p.handle}`} className="min-h-9 border border-line rounded-full py-1.5 text-sm font-bold disabled:opacity-40">Add to listing</button>
-          <button onClick={verify} disabled={!selected || busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
+          <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose an exact size first, and we'll add it for you."); setNotice(""); return; } const r=addToListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not add this item."); setNotice(""); } }} aria-label={`Add ${p.title}${variant ? ` size ${variant.size}` : ""} to your listing`} data-testid={`add-listing-${p.handle}`} className="min-h-9 border border-line rounded-full py-1.5 text-sm font-bold disabled:opacity-40">Add to listing</button>
+          <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
-        <button type="button" disabled={!variant || busy} onClick={()=>addToLook(p,variant)} aria-label={`Save ${p.title} to ${targetLabel || "family look"}`} data-testid={`add-family-look-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Save to family look</button>
+        <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose an exact size first, and we'll add it to the family look for you."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to the family look."); setError(""); }} aria-label={`Save ${p.title} to ${targetLabel || "family look"}`} data-testid={`add-family-look-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Save to family look</button>
         {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
-        {error && <p role="alert" className="text-red-700 text-xs">{error}</p>}
+        {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
+        {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
       </div>
     </div>
   </article>;
@@ -191,11 +194,16 @@ export default function LuluCatalog() {
   const [lookOpen,setLookOpen] = useState(false);
   const [lookNotice,setLookNotice] = useState("");
   const addToLook=(product,variant)=>{
-    if((look.find(r=>r.id===target)?.items.length || 0)>=8){setLookNotice("Use up to 8 items for each child.");return;}
-    if(look.flatMap(r=>r.items).length>=40){setLookNotice("Your look can hold up to 40 items.");return;}
-    if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)){setLookNotice("That exact item is already saved for this child.");return;}
-    setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100)}]}:r));
-    setLookNotice(`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your look"}.`);
+    let msg;
+    if((look.find(r=>r.id===target)?.items.length || 0)>=8) msg="Use up to 8 items for each child.";
+    else if(look.flatMap(r=>r.items).length>=40) msg="Your look can hold up to 40 items.";
+    else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already saved for this child.";
+    else {
+      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100)}]}:r));
+      msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your look"}.`;
+    }
+    setLookNotice(msg);
+    return msg;
   };
   const [builder, setBuilder] = useBuilder();
   const [accessoriesOpen, setAccessoriesOpen] = useState(false);
@@ -204,6 +212,7 @@ export default function LuluCatalog() {
     const r = addItem(builder, product, variant, kind);
     if (r.ok) setBuilder(r.builder);
     setLookNotice(r.reason);
+    return r;
   };
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
