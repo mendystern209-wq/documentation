@@ -241,6 +241,10 @@ export default function LuluCatalog() {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [filters, page, retry, onlySaved, saved]);
   const products = error ? [] : data?.products || [];
+  const cartCount = look.flatMap(r => r.items).length;
+  const cartCents = look.flatMap(r => r.items).reduce((sum, item) => sum + (item.price_cents || 0), 0);
+  const cartEstimate = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cartCents / 100);
+  const openCart = () => { setLookOpen(true); setTimeout(() => document.getElementById("family-look")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
   return <div data-testid="lulu-catalog">
     <div className="mb-5 flex flex-wrap gap-4 justify-between items-start">
       <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">CATALOG</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">Explore the catalog.</h1><p className="mt-2 text-ink-soft text-sm max-w-2xl" data-testid="catalog-intro">Browse clothing by occasion, size, style, store and price. Check exact-size stock, save favorites, and add pieces to a head-to-toe listing.</p></div>
@@ -266,7 +270,8 @@ export default function LuluCatalog() {
       <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
       {accessoriesOpen && <AccessoriesPanel builder={builder} setBuilder={setBuilder} onAdd={addToListing} />}
     </div>
-    <details open={lookOpen} onToggle={e=>setLookOpen(e.currentTarget.open)} className="mb-5" id="family-look"><summary className="font-bold text-base min-h-11 cursor-pointer text-ink">Family cart & outfit layout · {look.flatMap(r=>r.items).length} items saved in this browser</summary><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></details>
+    <details open={lookOpen} onToggle={e=>setLookOpen(e.currentTarget.open)} className="mb-5 rounded-3xl border border-line bg-white shadow-soft" id="family-look"><summary className="flex min-h-14 cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-ink" data-testid="family-cart-summary"><span className="font-heading text-lg font-black">Family cart & outfit layout</span><span className="text-sm font-bold text-ink-soft">{cartCount} item{cartCount === 1 ? "" : "s"} saved{cartCount ? ` · estimated ${cartEstimate}` : ""}</span><span className={`rounded-full px-4 py-2 text-sm font-black ${cartCount ? "bg-brand text-white" : "bg-cream text-ink-soft"}`}>{lookOpen ? "Close cart" : "View cart"}</span></summary><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></details>
+    {cartCount > 0 && !lookOpen && <button type="button" onClick={openCart} data-testid="floating-family-cart" className="fixed bottom-4 left-4 z-40 rounded-full bg-ink px-5 py-3 text-sm font-black text-white shadow-lift">View cart · {cartCount} item{cartCount === 1 ? "" : "s"} · est. {cartEstimate}</button>}
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}
     <div id="lulu-filters" className="bg-white border border-line rounded-2xl p-2.5 md:p-3 mb-4 space-y-2">
       <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder="Search a style, color or product name" value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
