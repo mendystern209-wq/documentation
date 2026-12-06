@@ -149,6 +149,144 @@ export function SizePicker({ options, value, onChange }) {
   );
 }
 
+const HERO_CATEGORIES = ["Dresses", "Sets", "One pieces"];
+const TOP_CATEGORIES = ["Tops", "Sweaters", "Jumpers"];
+const BOTTOM_CATEGORIES = ["Skirts", "Pants"];
+const LAYER_CATEGORIES = ["Cardigans", "Outerwear", "Blazers", "Vests", "Sweaters"];
+
+function colorFamilyWords(hex) {
+  const family = describeShade(hex).split(" ").pop();
+  return {
+    black: ["black"], white: ["white"], gray: ["gray", "grey", "silver"], brown: ["brown", "tan"], navy: ["navy"], blue: ["blue", "navy"],
+    red: ["red", "burgundy", "maroon"], burgundy: ["burgundy", "maroon", "red"], pink: ["pink", "blush", "rose"], green: ["green", "olive", "sage"],
+    yellow: ["yellow", "gold", "mustard"], orange: ["orange", "rust"], purple: ["purple", "lavender", "lilac", "plum"], olive: ["olive", "green"],
+  }[family] || [family];
+}
+
+function textMatchesColor(product, hex) {
+  const text = [product.name, product.title, product.color, ...(product.colors || [])].filter(Boolean).join(" ").toLowerCase();
+  return colorFamilyWords(hex).some((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+}
+
+function normSize(value) {
+  return String(value || "").toLowerCase().replace(/\s+/g, "");
+}
+
+function chooseCatalogVariant(product, preferredSizes) {
+  const variants = product.variants || [];
+  const available = variants.filter((v) => v.available === true);
+  const pool = available.length ? available : variants;
+  for (const wanted of preferredSizes) {
+    const hit = pool.find((v) => normSize(v.size) === normSize(wanted));
+    if (hit) return hit;
+  }
+  return pool[0] || null;
+}
+
+function chooseAccessorySize(product, preferredSizes) {
+  const sizes = product.sizes || [];
+  for (const wanted of preferredSizes) {
+    const hit = sizes.find((s) => normSize(s) === normSize(wanted));
+    if (hit) return hit;
+  }
+  return sizes.length === 1 && /one size/i.test(sizes[0]) ? "" : sizes[0] || "";
+}
+
+function buildColorProposal(products, accessories, accentHex, department, preferredSizes) {
+  const scored = [...products].sort((a, b) => {
+    const ad = department && (a.departments || []).includes(department) ? 0 : 1;
+    const bd = department && (b.departments || []).includes(department) ? 0 : 1;
+    return ad - bd || String(a.title).localeCompare(String(b.title));
+  });
+  const used = new Set();
+  const pick = (categories) => {
+    const hit = scored.find((product) => categories.includes(product.category) && !used.has(product.handle));
+    if (hit) used.add(hit.handle);
+    return hit;
+  };
+  const pieces = [];
+  const hero = pick(HERO_CATEGORIES);
+  if (hero) pieces.push({ key: "hero", label: "Main outfit piece", product: hero, kind: "clothing", source: "catalog" });
+  else {
+    const top = pick(TOP_CATEGORIES);
+    const bottom = pick(BOTTOM_CATEGORIES);
+    if (top) pieces.push({ key: "top", label: "Main top", product: top, kind: "clothing", source: "catalog" });
+    if (bottom) pieces.push({ key: "bottom", label: "Matching bottom", product: bottom, kind: "clothing", source: "catalog" });
+  }
+  const layer = pick(LAYER_CATEGORIES);
+  if (layer) pieces.push({ key: "layer", label: "Layer", product: layer, kind: "clothing", source: "catalog" });
+
+  const matchingAccessories = accessories.filter((item) => item.in_stock !== false && textMatchesColor(item, accentHex));
+  const categoryRank = { accessories: 0, hair: 0, socks: 1, footwear: 2 };
+  const chosenCategories = new Set();
+  for (const item of [...matchingAccessories].sort((a, b) => (categoryRank[a.category] ?? 5) - (categoryRank[b.category] ?? 5) || String(a.name).localeCompare(String(b.name)))) {
+    const cat = item.category || "other";
+    if (chosenCategories.has(cat) || pieces.filter((p) => p.source === "accessory").length >= 3) continue;
+    chosenCategories.add(cat);
+    pieces.push({ key: `accessory-${item.id}`, label: cat === "footwear" ? "Shoes / shoe socks" : cat === "socks" ? "Socks / tights" : "Finishing accessory", product: item, kind: "accessory", source: "accessory" });
+  }
+  const choices = {};
+  for (const piece of pieces) {
+    choices[piece.key] = piece.source === "catalog" ? chooseCatalogVariant(piece.product, preferredSizes)?.id || "" : chooseAccessorySize(piece.product, preferredSizes);
+  }
+  return { pieces, choices, accessoryMatches: matchingAccessories.length };
+}
+
+function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, department, onClose, onAdd }) {
+  const [state, setState] = useState({ loading: true, pieces: [], choices: {}, error: "", accessoryMatches: 0 });
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      api.get("/lulu/catalog", { params: { colors: `main:${mainColor}`, limit: 48, in_stock: true, sort: "featured" }, signal: controller.signal }),
+      api.get("/builder/accessories", { signal: controller.signal }),
+    ]).then(([clothing, finishing]) => {
+      const result = buildColorProposal(clothing.data.products || [], finishing.data.items || [], accentColor, department, preferredSizes);
+      setState({ loading: false, error: "", accessoryMatches: result.accessoryMatches, pieces: result.pieces, choices: result.choices });
+    }).catch(() => { if (!controller.signal.aborted) setState({ loading: false, pieces: [], choices: {}, accessoryMatches: 0, error: "The coordination builder could not load. Please try again." }); });
+    return () => controller.abort();
+  }, [mainColor, accentColor, department, JSON.stringify(preferredSizes)]);
+  const setChoice = (key, value) => setState((cur) => ({ ...cur, choices: { ...cur.choices, [key]: value } }));
+  const removePiece = (key) => setState((cur) => ({ ...cur, pieces: cur.pieces.filter((piece) => piece.key !== key) }));
+  const readyPieces = state.pieces.filter((piece) => piece.source === "accessory" ? state.choices[piece.key] !== undefined : state.choices[piece.key]);
+  const mainLabel = describeShade(mainColor);
+  const accentLabel = describeShade(accentColor);
+  return <div className="fixed inset-0 z-[82] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label="Create color coordination" data-testid="color-coordination-modal" onClick={onClose}>
+    <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-5 py-3 backdrop-blur">
+        <div><p className="text-xs font-black uppercase tracking-wider text-brand">Color coordination</p><h2 className="font-heading text-xl font-black text-ink capitalize">{mainLabel} outfit · {accentLabel} finishing pieces</h2></div>
+        <button type="button" onClick={onClose} aria-label="Close color coordination" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink"><X size={19} /></button>
+      </div>
+      <div className="space-y-4 p-5">
+        <p className="rounded-2xl bg-cream/70 p-3 text-sm text-ink-soft">Siblingo combines exact catalog pieces using the first color for clothing and the second color for approved finishing pieces. Review the exact sizes before adding it to your styling studio draft.</p>
+        {state.loading && <p className="text-sm text-ink-soft">Creating a coordination from the live catalog…</p>}
+        {state.error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
+        {!state.loading && !state.error && state.pieces.length === 0 && <p className="rounded-xl bg-cream p-4 text-sm text-ink-soft" data-testid="coordination-empty">No exact in-stock clothing matched this color combination closely enough. Try another shade or add pieces manually.</p>}
+        {!state.loading && state.pieces.length > 0 && <div className="grid gap-3 md:grid-cols-2" data-testid="coordination-pieces">
+          {state.pieces.map((piece) => { const product = piece.product; const choice = state.choices[piece.key]; const variant = piece.source === "catalog" ? (product.variants || []).find((v) => v.id === choice) : null; const price = piece.source === "catalog" ? variant?.price ?? product.matching_price ?? product.price : product.price; return (
+            <article key={piece.key} className="rounded-2xl border border-line bg-white p-3" data-testid={`coordination-piece-${piece.key}`}>
+              <div className="flex gap-3">
+                <img src={product.image_url} alt={product.title || product.name} className="h-24 w-20 rounded-xl bg-[#fafafa] object-contain" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-black uppercase tracking-wide text-brand">{piece.label}</p>
+                  <h3 className="line-clamp-2 text-sm font-bold text-ink">{product.title || product.name}</h3>
+                  <p className="mt-1 text-xs text-ink-soft">{product.retailer}{price != null ? ` · ${dollars(price)}` : ""}</p>
+                </div>
+                <button type="button" onClick={() => removePiece(piece.key)} aria-label={`Remove ${product.title || product.name}`} className="h-8 w-8 rounded-full border border-line text-ink-muted"><X size={14} className="mx-auto" /></button>
+              </div>
+              {piece.source === "catalog" ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{(product.variants || []).map((v) => <option key={v.id} value={v.id} disabled={v.available === false}>{v.size} · {dollars(v.price)}{v.available === false ? " · sold out" : ""}</option>)}</select></label>
+              : (product.sizes || []).length > 1 ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{product.sizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label> : <p className="mt-2 text-xs font-semibold text-ink-soft">One size</p>}
+            </article>); })}
+        </div>}
+        {!state.loading && state.pieces.some((piece) => piece.source === "clothing") && state.accessoryMatches === 0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">No approved finishing piece matched the second color exactly. The clothing coordination can still be added, and you can choose finishing pieces manually.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="text-xs text-ink-soft">Nothing is published automatically. The builder saves as your styling-studio draft, then you review and submit it.</p>
+          <button type="button" disabled={!readyPieces.length} onClick={() => onAdd(readyPieces.map((piece) => ({ ...piece, choice: state.choices[piece.key] })))} data-testid="add-color-coordination" className="min-h-11 rounded-full bg-brand px-5 text-sm font-black text-white disabled:opacity-40">Add coordination to styling draft</button>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
 function ProductDetailsModal({ product, onClose }) {
   const [zoomed, setZoomed] = useState(false);
   const rows = product.variants || [];
@@ -284,12 +422,31 @@ export default function LuluCatalog() {
   };
   const [builder, setBuilder] = useBuilder();
   const [accessoriesOpen, setAccessoriesOpen] = useState(false);
+  const [coordinationOpen, setCoordinationOpen] = useState(false);
   const [missingOpen, setMissingOpen] = useState(() => searchParams.get("missing") === "1");
   const addToListing = (product, variant, kind = "clothing") => {
     const r = addItem(builder, product, variant, kind);
     if (r.ok) setBuilder(r.builder);
     setLookNotice(r.reason);
     return r;
+  };
+  const addGeneratedCoordination = (pieces) => {
+    let next = builder;
+    let added = 0;
+    const problems = [];
+    for (const piece of pieces) {
+      const variant = piece.source === "catalog" ? (piece.product.variants || []).find((v) => v.id === piece.choice) : { size: piece.choice || "" };
+      const result = addItem(next, piece.product, variant, piece.kind);
+      if (result.ok) { next = result.builder; added += 1; }
+      else problems.push(result.reason);
+    }
+    if (added) {
+      if (!next.name) next = { ...next, name: `${describeShade(selectedColorValues[0]?.color || "")} + ${describeShade(selectedColorValues[1]?.color || "")} coordination` };
+      setBuilder(next);
+      setCoordinationOpen(false);
+      setLookNotice(`${added} coordinated piece${added === 1 ? "" : "s"} added to your styling draft.${problems.length ? ` ${problems[0]}` : ""}`);
+      setTimeout(() => document.getElementById("listing-builder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    } else setLookNotice(problems[0] || "No pieces could be added.");
   };
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -323,6 +480,8 @@ export default function LuluCatalog() {
   const cartCents = look.flatMap(r => r.items).reduce((sum, item) => sum + (item.price_cents || 0), 0);
   const cartEstimate = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cartCents / 100);
   const openCart = () => { setLookOpen(true); setTimeout(() => document.getElementById("family-look")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
+  const selectedColorValues = (filters.colors || "").split(",").map(colorChoice).filter((choice) => choice.color);
+  const coordinationColorsReady = selectedColorValues.length >= 2;
   return <div data-testid="lulu-catalog">
     <div className="mb-5 flex flex-wrap gap-4 justify-between items-start">
       <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">CATALOG</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">Explore the catalog.</h1><p className="mt-2 text-ink-soft text-sm max-w-2xl" data-testid="catalog-intro">Browse clothing by occasion, size, style, store and price. Check exact-size stock, save favorites, and add pieces to a head-to-toe listing.</p></div>
@@ -359,6 +518,10 @@ export default function LuluCatalog() {
         <label className="text-xs font-semibold">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={e=>update("sort",e.target.value)}><option value="featured">Featured</option><option value="price_asc">Price ↑</option><option value="price_desc">Price ↓</option><option value="name">Name</option></select></label>
       </div>
       <RainbowColorPicker value={filters.colors || ""} onChange={(v) => update("colors", v)} />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/20 bg-blush/25 px-3 py-2" data-testid="color-coordination-entry">
+        <p className="text-xs font-semibold text-ink-soft">{coordinationColorsReady ? `Create a listing with ${describeShade(selectedColorValues[0].color)} clothing and ${describeShade(selectedColorValues[1].color)} finishing pieces.` : "Choose a main clothing color, then add a second color for finishing pieces, to create a coordinated listing on the spot."}</p>
+        <button type="button" disabled={!coordinationColorsReady} onClick={() => setCoordinationOpen(true)} data-testid="create-color-coordination" className="min-h-9 rounded-full bg-ink px-4 text-xs font-black text-white disabled:opacity-40">Create color coordination</button>
+      </div>
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
         <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />In stock in the selected size</label>
@@ -371,6 +534,7 @@ export default function LuluCatalog() {
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} addToListing={addToListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
     {!loading && !error && !products.length && <p className="rounded-3xl bg-white border border-line p-8 text-ink-soft">{onlySaved ? "No saved styles match these filters. Save a style or clear your filters." : "No styles match these filters. Try another size or occasion."}</p>}
     {data?.pages > 1 && <nav aria-label="Catalog pages" className="flex justify-center items-center gap-5 my-8"><button disabled={page <= 1 || loading} onClick={() => { setPage(p => p - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Previous</button><span className="text-sm text-ink">Page {page} of {data.pages}</span><button disabled={page >= data.pages || loading} onClick={() => { setPage(p => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Next</button></nav>}
+    {coordinationOpen && coordinationColorsReady && <ColorCoordinationModal mainColor={selectedColorValues[0].color} accentColor={selectedColorValues[1].color} preferredSizes={sizeList(filters.size)} department={filters.department} onClose={() => setCoordinationOpen(false)} onAdd={addGeneratedCoordination} />}
     <p className="text-xs text-ink-soft mt-6">Checkout, payment, shipping and returns stay with the merchant. Parents choose the final size. Product images are shown without child models so each garment can be judged honestly. <Link className="underline" to="/affiliate-disclosure">Affiliate disclosure</Link></p>
   </div>;
 }
