@@ -88,7 +88,7 @@ function BoundLine({ kid, update, prefix, label, unit, min, max }) {
               className="w-full h-2 accent-brand cursor-pointer"
             />
             <div className="relative h-7" aria-hidden="true">
-              {ticks.map((t) => <span key={t} className="absolute top-0 -translate-x-1/2 text-[9px] text-ink-muted" style={{ left: pos(t) }}><span className="block h-2 w-px bg-line mx-auto" />{t}</span>)}
+              {ticks.map((t) => { const labelStep = max - min > 80 ? 20 : 5; return <span key={t} className="absolute top-0 -translate-x-1/2 text-[9px] text-ink-muted" style={{ left: pos(t) }}><span className="block h-2 w-px bg-line mx-auto" />{t % labelStep === 0 ? t : ""}</span>; })}
               <span className="absolute top-0 -translate-x-1/2" style={{ left: pos(avg) }}><span className="block h-3 w-0.5 bg-brand mx-auto" /><span className="block text-[9px] font-bold text-brand mt-2">avg</span></span>
             </div>
             <div className="flex items-center gap-2">
@@ -96,7 +96,7 @@ function BoundLine({ kid, update, prefix, label, unit, min, max }) {
                 inputMode="decimal" value={current} placeholder={`Type exact ${unit}`}
                 onChange={(e) => update({ [keyName]: cleanNumber(e.target.value) })}
                 aria-label={`Type exact ${label} ${bLabel}`} data-testid={`assistant-${prefix}-${bound}-input`}
-                className="ainput h-10 flex-1 text-sm"
+                className="ainput h-10 flex-1 rounded-xl border border-line bg-cream px-3 text-sm"
               />
               {current && <button type="button" onClick={() => update({ [keyName]: "" })} className="text-xs text-ink-soft underline" data-testid={`assistant-${prefix}-${bound}-clear`}>Clear</button>}
             </div>
