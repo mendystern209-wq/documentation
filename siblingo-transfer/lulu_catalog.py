@@ -1,0 +1,761 @@
+"""Reviewed Lulu winter catalog, exact-variant refresh, and evidence-based commissions.
+
+No customer records, inventory quantities, credentials, inferred sizing or automatic
+earnings. Public checkout remains off until merchant agreement AND a merchant-side
+order test have been recorded by the owner. Catalog browsing is independent.
+"""
+import functools
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+import asyncio
+import hashlib
+import colorsys
+import json
+import logging
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
+from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, ConfigDict
+
+from auth import require_admin
+from db import db
+
+router = APIRouter(prefix="/api/lulu", tags=["lulu"])
+admin_router = APIRouter(prefix="/api/admin/lulu", dependencies=[Depends(require_admin)])
+LOG = logging.getLogger("siblingo.lulu")
+ENDPOINT = "https://lulu-web-store.myshopify.com/api/2026-10/graphql.json"
+SEED = json.loads((Path(__file__).parent / "data/lulu_winter_reviewed.json").read_text())
+SEED_PRODUCTS = {p["handle"]: p for p in SEED["products"]}  # human-reviewed winter export (kept verbatim)
+PRODUCT_ONLY_STATUSES = {"reviewed_product_only", "screened_product_only"}
+PRODUCTS = dict(SEED_PRODUCTS)  # seed + broad trusted-Heimish ingestion (lulu_ingest), mutated in place by reload_catalog()
+PUBLIC = {h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url")}
+
+
+async def reload_catalog():
+    """Seed records always win; ingested storefront records (screened product-only image, priced size variants) join them."""
+    import lulu_ingest
+    extra = await lulu_ingest.load_ingested(set(SEED_PRODUCTS))
+    PRODUCTS.clear()
+    PRODUCTS.update(SEED_PRODUCTS)
+    PRODUCTS.update(extra)
+    PUBLIC.clear()
+    PUBLIC.update({h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url")})
+    await load_curation()  # owner occasion/category labels applied on top of store-derived ones
+    import color_enrichment
+    try:
+        await asyncio.wait_for(color_enrichment.load_into_products(PUBLIC), timeout=8)
+    except Exception:
+        pass
+    LOG.info("Lulu catalog loaded: seed=%s ingested=%s public=%s curated=%s", len(SEED_PRODUCTS), len(extra), len(PUBLIC), len(CURATED))
+    fam = None
+    if os.environ.get("STARTUP_WRITES", "1").lower() not in {"0", "off", "false", "readonly"}:
+        import lulu_family
+        fam = await lulu_family.sync(PUBLIC)  # truthful cross-department family candidates → ordinary matching
+    return {"seed": len(SEED_PRODUCTS), "ingested": len(extra), "public": len(PUBLIC), "family": fam}
+MERCHANT_BRAND = "Lulu Kids Clothing"
+FRESH_FOR = timedelta(hours=26)
+REFERRAL_DAYS = 30
+_cache = {}
+_locks = {}
+_semaphore = asyncio.Semaphore(5)
+_refreshing = False
+_last_run = None
+_last_errors = 0
+PRODUCT_QUERY = """query($handle:String!,$after:String) { product(handle:$handle) {
+ id handle variants(first:150,after:$after) { nodes { id sku selectedOptions {name value}
+ availableForSale currentlyNotInStock price {amount currencyCode} compareAtPrice {amount currencyCode} }
+ pageInfo {hasNextPage endCursor} } } }"""
+CART_MUTATION = """mutation($input:CartInput!) { cartCreate(input:$input) {
+ cart { id checkoutUrl attributes {key value} lines(first:10) {nodes {quantity merchandise {... on ProductVariant {id price {amount currencyCode}}}}} }
+ userErrors {field message code} warnings {code message} } }"""
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def parse_time(value):
+    try:
+        d = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def fresh(value):
+    d = parse_time(value)
+    return bool(d and timedelta(0) <= now() - d <= FRESH_FOR)
+
+
+def money_cents(value):
+    d = Decimal(str(value))
+    if not d.is_finite() or d < 0 or d.as_tuple().exponent < -2:
+        raise ValueError("Use a nonnegative amount with at most two decimal places")
+    return int(d * 100)
+
+
+def commission_cents(net_cents):
+    return int((Decimal(net_cents) / 10).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+async def graphql(query, variables):
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=25, follow_redirects=False) as cx:
+                r = await cx.post(ENDPOINT, json={"query": query, "variables": variables})
+            r.raise_for_status()
+            body = r.json()
+            if body.get("errors"):
+                raise ValueError("Shopify rejected the query")
+            return body["data"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            if attempt == 2:
+                raise HTTPException(503, "Lulu could not be checked. Please try again.")
+            await asyncio.sleep(0.5 * (attempt + 1))
+
+
+async def refresh_one(handle, force=False):
+    if handle not in PUBLIC:
+        raise HTTPException(404, "Product unavailable")
+    lock = _locks.setdefault(handle, asyncio.Lock())
+    async with lock:
+        old = _cache.get(handle)
+        if not force and old and now() - parse_time(old["checked_at"]) < timedelta(minutes=5):
+            return old
+        async with _semaphore:
+            after, variants = None, []
+            for _ in range(12):
+                body = await graphql(PRODUCT_QUERY, {"handle": handle, "after": after})
+                p = body.get("product")
+                if not p:
+                    result = {"handle": handle, "checked_at": now().isoformat(), "variants": [], "removed": True}
+                    _cache[handle] = result
+                    return result
+                if p["id"] != PUBLIC[handle]["shopify_product_id"] or p["handle"] != handle:
+                    raise HTTPException(503, "Product identity needs review")
+                for v in p["variants"]["nodes"]:
+                    price = v["price"]
+                    if price["currencyCode"] != "USD":
+                        raise HTTPException(503, "Product currency needs review")
+                    money_cents(price["amount"])
+                    options = v["selectedOptions"]
+                    import lulu_ingest
+                    variants.append({"id": v["id"], "sku": v.get("sku", ""), "options": options,
+                                     "size": lulu_ingest.variant_size(options),  # explicit Size option only — never other options concatenated
+                                     **({"color": c} if (c := next(((o["value"] or "").strip() for o in options if "colo" in o["name"].lower()), "")) else {}),
+                                     "price": price["amount"], "currency": "USD", "available": bool(v["availableForSale"] and not v["currentlyNotInStock"]),
+                                     "backorder": bool(v["currentlyNotInStock"]),
+                                     **({"compare_at": v["compareAtPrice"]["amount"]} if (v.get("compareAtPrice") or {}).get("amount") and v["compareAtPrice"].get("currencyCode") == "USD"
+                                        and money_cents(v["compareAtPrice"]["amount"]) > money_cents(price["amount"]) else {})})
+                page = p["variants"]["pageInfo"]
+                if not page["hasNextPage"]:
+                    break
+                if not page["endCursor"] or page["endCursor"] == after:
+                    raise HTTPException(503, "Variant pagination could not be verified")
+                after = page["endCursor"]
+            else:
+                raise HTTPException(503, "Variant pagination exceeded safety limit")
+            if len({v["id"] for v in variants}) != len(variants):
+                raise HTTPException(503, "Duplicate variant identity")
+            result = {"handle": handle, "checked_at": now().isoformat(), "variants": variants, "removed": False}
+            _cache[handle] = result
+            return result
+
+
+CURATED = {}  # handle → owner-curated classification fields (occasions/season/category/departments), from lulu_curation_overrides
+_CURATABLE = ("occasions", "season", "category", "departments")
+
+
+def apply_curation(handle, fields):
+    """Owner labels override store-derived labels for filters/matching; the store value is kept under store_<field>. Never blocks publication."""
+    CURATED[handle] = dict(fields or {})
+    for store in (PUBLIC, PRODUCTS):
+        p = store.get(handle)
+        if not p:
+            continue
+        for f in _CURATABLE:
+            if fields.get(f) not in (None, "", []):
+                p.setdefault(f"store_{f}", p.get(f))
+                p[f] = fields[f]
+                p.setdefault("curation_sources", {})[f] = "owner"
+
+
+def clear_curation(handle):
+    """Owner reset: drop curated labels and restore the store-derived values."""
+    CURATED.pop(handle, None)
+    for store in (PUBLIC, PRODUCTS):
+        p = store.get(handle)
+        if not p:
+            continue
+        for f in _CURATABLE:
+            if f"store_{f}" in p:
+                p[f] = p.pop(f"store_{f}")
+        p.pop("curation_sources", None)
+
+
+async def load_curation():
+    global _curation_gen
+    _curation_gen += 1
+    async for ov in db.lulu_curation_overrides.find({}, {"_id": 0, "handle": 1, "fields": 1}):
+        apply_curation(ov["handle"], ov.get("fields") or {})
+
+
+def _display_variant(v: dict) -> dict:
+    import lulu_ingest
+    shown = lulu_ingest.display_size(v.get("size", ""))
+    return {**v, "size": shown} | ({"merchant_size_label": v["size"]} if shown.casefold() != (v.get("size") or "").strip().casefold() else {})
+
+
+def sale_summary(variants, verified):
+    """Exact store markdown (compare-at > price on an in-stock, live-checked size). None when nothing verified."""
+    if not verified:
+        return None
+    on = [v for v in variants if v.get("compare_at") and v.get("available") is True]
+    if not on:
+        return None
+    best = max(on, key=lambda v: money_cents(v["compare_at"]) - money_cents(v["price"]))
+    orig, cur = money_cents(best["compare_at"]), money_cents(best["price"])
+    return {"original_price": orig / 100, "current_price": cur / 100, "discount_amount": (orig - cur) / 100,
+            "discount_percent": round((orig - cur) / orig * 100, 1), "sizes": [v["size"] for v in on if v.get("size")], "verified": "store_live_check"}
+
+
+def verified_sales():
+    out = []
+    for handle, p in PUBLIC.items():
+        inv = _cache.get(handle)
+        if not inv or inv.get("removed"):
+            continue
+        sale = sale_summary(inv.get("variants") or [], fresh(inv.get("checked_at")))
+        if sale:
+            pub = public_product(handle)
+            out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "occasions")} | {"sale": sale, "checked_at": inv.get("checked_at")})
+    return {"items": sorted(out, key=lambda x: -x["sale"]["discount_percent"]), "checked": sum(1 for h in PUBLIC if fresh((_cache.get(h) or {}).get("checked_at"))), "total": len(PUBLIC), "refreshing": _refreshing, "last_refresh": _last_run}
+
+
+def public_product(handle):
+    p = PUBLIC[handle]
+    inventory = _cache.get(handle, p)
+    verified = fresh(inventory.get("checked_at"))
+    variants = [_display_variant({**v, "available": v["available"] if verified else None}) for v in inventory["variants"]]
+    row = {k: p[k] for k in ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")} | {"retailer": MERCHANT_BRAND, "curation_sources": p.get("curation_sources") or {}} | {
+        "variants": variants, "checked_at": inventory.get("checked_at"), "stock_verified": verified,
+        "removed": inventory.get("removed", False), "price_from": min((Decimal(v["price"]) for v in variants), default=None),
+        "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified)}
+    for key in ("color", "colors", "color_details"):
+        if p.get(key):
+            row[key] = p[key]
+    return row
+
+
+@functools.lru_cache(maxsize=4096)
+def size_filter_key(value):
+    """Match capitalization/spacing only (plus the merchant's own documented label typos); never equate different merchant sizes."""
+    import lulu_ingest
+    return lulu_ingest.display_size(value).strip().casefold()
+
+
+def size_keys(size_param: str) -> set:
+    """Comma-separated exact merchant sizes chosen by the shopper (ORed). Casing/spacing only; never converted or guessed."""
+    return {size_filter_key(x) for x in (size_param or "").split(",") if x.strip()}
+
+
+def size_filter_options(rows):
+    import lulu_ingest
+    labels = {size_filter_key(v["size"]): lulu_ingest.display_size(v["size"]).upper()
+              for p in rows for v in p["variants"] if v["size"].strip() and lulu_ingest.is_size_label(v["size"])}
+    def sort_key(label):
+        # Month labels first, then numeric labels, naturally ordered in each group.
+        return (0 if "M" in label else 1,
+                tuple((0, int(t)) if t.isdigit() else (1, t)
+                      for t in re.split(r"(\d+)", label) if t))
+    return sorted(labels.values(), key=sort_key)
+
+
+async def tracking_config():
+    c = await db.lulu_tracking.find_one({"_id": "configuration"}) or {}
+    enabled = bool(c.get("enabled") and c.get("merchant_confirmation") and c.get("merchant_order_test"))
+    return {"enabled": enabled, "merchant_confirmation": c.get("merchant_confirmation"),
+            "merchant_order_test": c.get("merchant_order_test"), "updated_at": c.get("updated_at")}
+
+
+_row_memo = {}          # handle -> (key, row): a row is rebuilt only when its live inventory or curation changes
+_facet_memo = {"key": None, "value": None}
+_tracking_memo = {"at": 0.0, "value": None}
+_curation_gen = 0
+
+
+def catalog_row(handle):
+    inv = _cache.get(handle)
+    key = (_curation_gen, id(inv), (inv or {}).get("checked_at"), fresh((inv or {}).get("checked_at")))
+    hit = _row_memo.get(handle)
+    if hit and hit[0] == key:
+        return hit[1]
+    row = public_product(handle)
+    _row_memo[handle] = (key, row)
+    return row
+
+
+def catalog_rows():
+    rows = [catalog_row(h) for h in PUBLIC]
+    for stale in _row_memo.keys() - PUBLIC.keys():
+        _row_memo.pop(stale, None)
+    return rows
+
+
+def _colour_text(p):
+    vals = []
+    if p.get("color"):
+        vals.append(str(p["color"]))
+    vals.extend(str(x) for x in (p.get("colors") or []) if x)
+    return " ".join(vals).casefold()
+
+
+def _primary_colour_text(p):
+    vals = []
+    if p.get("color"):
+        vals.append(str(p["color"]))
+    vals.extend(str(x) for x in (p.get("colors") or [])[:1] if x)
+    return " ".join(vals).casefold()
+
+
+def _accent_colour_text(p):
+    vals = [str(x) for x in (p.get("colors") or [])[1:] if x]
+    for pix in ((p.get("color_details") or {}).get("pixels") or []):
+        if pix.get("role") == "accent" and pix.get("family"):
+            vals.append(str(pix["family"]))
+    return " ".join(vals).casefold()
+
+
+def _parse_colour_filters(colors):
+    out = []
+    for raw in (colors or "").split(","):
+        raw = raw.strip().casefold()
+        if not raw:
+            continue
+        if ":" in raw:
+            role, colour = raw.split(":", 1)
+            role = role if role in ("main", "accent") else "main"
+        else:
+            role, colour = "main", raw
+        if colour and (role, colour) not in out:
+            out.append((role, colour))
+    return out[:3]
+
+
+def _is_hex_colour(colour):
+    return bool(re.fullmatch(r"#[0-9a-f]{6}", colour or ""))
+
+
+def _hsv_hex(colour):
+    n = int(colour[1:], 16)
+    return colorsys.rgb_to_hsv(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255)
+
+
+def _hex_shade_close(target, actual):
+    th, ts, tv = _hsv_hex(target)
+    ah, av, avv = None, None, None
+    ah, asat, avv = _hsv_hex(actual)
+    hue_gap = min(abs(th - ah), 1 - abs(th - ah))
+    if ts < 0.12 or asat < 0.12:
+        return abs(tv - avv) <= 0.24
+    return hue_gap <= 0.065 and abs(ts - asat) <= 0.34 and abs(tv - avv) <= 0.26
+
+
+def _hex_family(colour):
+    n = int(colour[1:], 16)
+    import color_enrichment
+    return color_enrichment._nearest_family((n >> 16) & 255, (n >> 8) & 255, n & 255)
+
+
+def _role_pixels(p, role):
+    return [pix for pix in ((p.get("color_details") or {}).get("pixels") or []) if pix.get("role") == role and pix.get("hex")]
+
+
+def _colour_role_match(p, role, colour, text):
+    if not _is_hex_colour(colour):
+        return colour in text
+    pixels = _role_pixels(p, role)
+    if pixels:
+        return any(_hex_shade_close(colour, str(pix.get("hex") or "").casefold()) for pix in pixels)
+    return _hex_family(colour) in text
+
+
+def _colour_match(p, wanted):
+    if not wanted:
+        return True
+    primary = _primary_colour_text(p)
+    accent = _accent_colour_text(p)
+    return all(_colour_role_match(p, role, colour, primary if role == "main" else accent) for role, colour in wanted)
+
+
+def _colour_rank(row, wanted):
+    # Featured colour browsing ranks stronger visual evidence first: explicit/main-family
+    # evidence before accents, then larger observed pixel share. Filtering remains exact.
+    p = row[2]
+    colors = [str(x).casefold() for x in (p.get("colors") or [])]
+    pixels = ((p.get("color_details") or {}).get("pixels") or [])
+    score = 0.0
+    for role, colour in wanted:
+        exact_hex = _is_hex_colour(colour)
+        match_family = _hex_family(colour) if exact_hex else colour
+        if role == "main":
+            if colors and colors[0] == match_family:
+                score += 5
+            for pix in pixels:
+                if pix.get("role") == "main" and (exact_hex and _hex_shade_close(colour, str(pix.get("hex") or "").casefold()) or (not exact_hex and pix.get("family") == colour)):
+                    score += 3 + float(pix.get("share") or 0) * 4
+        else:
+            if match_family in colors[1:]:
+                score += 4
+            for pix in pixels:
+                if pix.get("role") == "accent" and (exact_hex and _hex_shade_close(colour, str(pix.get("hex") or "").casefold()) or (not exact_hex and pix.get("family") == colour)):
+                    score += 2.5 + float(pix.get("share") or 0) * 3
+    return -score
+
+
+def catalog_facets(rows):
+    key = tuple(id(r) for r in rows)
+    if _facet_memo["key"] != key:
+        _facet_memo.update(key=key, value={"occasions": sorted({o for p in rows for o in p["occasions"]}),
+                                           "departments": sorted({d for p in rows for d in p["departments"]}),
+                                           "categories": sorted({p["category"] for p in rows}),
+                                           "seasons": sorted({p["season"] for p in rows if p.get("season")}),
+                                           "stores": sorted({p["retailer"] for p in rows}),
+                                           "sizes": size_filter_options(rows)})
+    return _facet_memo["value"]
+
+
+async def tracking_enabled_cached():
+    import time as _t
+    if _t.monotonic() - _tracking_memo["at"] > 30:
+        _tracking_memo.update(at=_t.monotonic(), value=(await tracking_config())["enabled"])
+    return _tracking_memo["value"]
+
+
+@router.get("/catalog")
+async def catalog(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "",
+                  size: str = Query("", max_length=400), in_stock: bool = False, saved: str = Query("", max_length=20000), store: str = Query("", max_length=80), colors: str = Query("", max_length=160),
+                  page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
+    all_rows = catalog_rows()
+    removed = [p["handle"] for p in all_rows if not p["variants"]]  # the store no longer lists these (storefront returned no product) — counted separately, never shown
+    rows = [p for p in all_rows if p["variants"]]
+    wanted = size_keys(size)
+    facets = catalog_facets(rows)
+    saved_handles = set(saved.split(",")) if saved else None
+    qf = q.casefold()
+    wanted_colours = _parse_colour_filters(colors)
+    rows = [p for p in rows if (saved_handles is None or p["handle"] in saved_handles)
+            and (not qf or qf in (p["title"] + " " + p["handle"]).casefold())
+            and (not occasion or all(o in p["occasions"] for o in occasion.split(",") if o)) and (not department or department in p["departments"])
+            and (not store or p["retailer"].casefold() == store.casefold())
+            and (not category or category == p["category"]) and (not season or season == p.get("season"))
+            and _colour_match(p, wanted_colours)
+            and (not in_stock or p["in_stock"])]
+    try:
+        ceiling = money_cents(max_price) if max_price else None
+    except (ValueError, ArithmeticError):
+        raise HTTPException(400, "Enter a valid maximum price with up to two decimal places.")
+    if sort not in {"featured", "price_asc", "price_desc", "name"}:
+        raise HTTPException(400, "Choose a supported sort order.")
+    matched = []  # (matching_price, matching_sizes, row) — memoized rows are never mutated
+    for p in rows:
+        candidates = [v for v in p["variants"] if
+                      (not wanted or size_filter_key(v["size"]) in wanted) and
+                      (not in_stock or v["available"] is True) and
+                      (ceiling is None or money_cents(v["price"]) <= ceiling)]
+        if candidates:
+            matched.append((min(money_cents(v["price"]) for v in candidates) / 100, [v["size"] for v in candidates] if wanted else [], p))
+    if wanted_colours and sort == "featured":
+        matched.sort(key=lambda m: (_colour_rank(m, wanted_colours), m[2]["title"].casefold(), m[2]["handle"]))
+    if sort.startswith("price_"):
+        matched.sort(key=lambda m: (m[0], m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
+    elif sort == "name":
+        matched.sort(key=lambda m: (m[2]["title"].casefold(), m[2]["handle"]))
+    start = (page - 1) * limit
+    products = [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in matched[start:start + limit]]
+    body = {"products": products, "total": len(matched), "catalog_total": len(PUBLIC), "listed_total": len(PUBLIC) - len(removed), "removed_at_store": len(removed),
+            "held_for_photos": len(PRODUCTS) - len(PUBLIC), "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets,
+            "tracking_enabled": await tracking_enabled_cached(), "refreshing": _refreshing,
+            "last_refresh": _last_run, "refresh_failures": _last_errors}
+    return JSONResponse(jsonable_encoder(body), headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20", "Vary": "Accept-Encoding"})
+
+
+@router.get("/products/{handle}/availability")
+async def availability(handle: str):
+    await refresh_one(handle, force=True)
+    return public_product(handle)
+
+
+class CheckoutInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    handle: str = Field(max_length=150)
+    variant_id: str = Field(pattern=r"^gid://shopify/ProductVariant/[0-9]+$")
+    expected_price: str | None = Field(default=None, max_length=20)
+
+
+class LookQuoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[CheckoutInput] = Field(min_length=1, max_length=40)
+
+
+@router.post("/look/quote")
+async def look_quote(data: LookQuoteInput):
+    try:
+        for i in data.items:
+            if i.expected_price is not None: money_cents(i.expected_price)
+    except (ValueError, ArithmeticError):
+        raise HTTPException(400, "Invalid expected price")
+    handles = list(dict.fromkeys(i.handle for i in data.items))
+    results = await asyncio.gather(*(refresh_one(h, force=True) for h in handles), return_exceptions=True)
+    live = dict(zip(handles, results))
+    items = []
+    for i in data.items:
+        result = live[i.handle]
+        v = next((v for v in result["variants"] if v["id"] == i.variant_id), None) if isinstance(result, dict) else None
+        if not v:
+            items.append({"handle": i.handle, "variant_id": i.variant_id, "available": None,
+                          "price_cents": None, "error": "This exact item could not be verified. Choose another item or try again."})
+            continue
+        cents = money_cents(v["price"])
+        items.append({"handle": i.handle, "variant_id": i.variant_id, "size": v["size"],
+                      "available": v["available"], "price_cents": cents, "currency": "USD",
+                      "checked_at": result["checked_at"],
+                      "price_changed": i.expected_price is not None and money_cents(i.expected_price) != cents})
+    return {"items": items, "checked_at": now().isoformat(),
+            "all_available": all(i["available"] is True for i in items),
+            "total_cents": sum(i["price_cents"] for i in items) if all(i["price_cents"] is not None for i in items) else None}
+
+
+async def create_referral_cart(data, referral_id, test=False):
+    live = await refresh_one(data.handle, force=True)
+    variant = next((v for v in live["variants"] if v["id"] == data.variant_id), None)
+    if not variant or not variant["available"]:
+        raise HTTPException(409, "That exact size is no longer available. Please select another size.")
+    if data.expected_price is not None:
+        try:
+            same_price = money_cents(data.expected_price) == money_cents(variant["price"])
+        except (ValueError, ArithmeticError):
+            raise HTTPException(400, "Invalid expected price")
+        if not same_price:
+            raise HTTPException(409, "The price changed. Check the selected size again before continuing.")
+    attributes = [{"key": "Siblingo referral", "value": referral_id}, {"key": "Siblingo source", "value": "siblingo.co"}]
+    if test:
+        attributes.append({"key": "Siblingo test", "value": "yes - not a sale"})
+    result = (await graphql(CART_MUTATION, {"input": {"lines": [{"merchandiseId": variant["id"], "quantity": 1}], "attributes": attributes}}))["cartCreate"]
+    cart = result.get("cart")
+    if result.get("userErrors") or result.get("warnings") or not cart:
+        raise HTTPException(409, "Lulu could not confirm this cart. Please recheck your selection.")
+    attrs = {a["key"]: a["value"] for a in cart["attributes"]}
+    lines = cart["lines"]["nodes"]
+    checkout = urlparse(cart["checkoutUrl"])
+    if attrs.get("Siblingo referral") != referral_id or len(lines) != 1 or lines[0]["merchandise"]["id"] != variant["id"] or lines[0]["quantity"] != 1:
+        raise HTTPException(503, "Cart verification failed")
+    cart_price = lines[0]["merchandise"].get("price", {})
+    if cart_price.get("currencyCode") != "USD" or cart_price.get("amount") is None or money_cents(cart_price["amount"]) != money_cents(variant["price"]):
+        raise HTTPException(409, "The cart price changed. Check the selected size again before continuing.")
+    if checkout.scheme != "https" or checkout.hostname not in {"www.lulukidsclothing.com", "lulukidsclothing.com", "lulu-web-store.myshopify.com"}:
+        raise HTTPException(503, "Checkout destination needs review")
+    return cart, variant
+
+
+@router.post("/checkout")
+async def checkout(data: CheckoutInput, request: Request, response: Response):
+    if not (await tracking_config())["enabled"]:
+        raise HTTPException(409, "Shopping links open after Lulu confirms the referral test.")
+    if data.expected_price is None:
+        raise HTTPException(400, "Check and confirm the selected size price first")
+    rid = request.cookies.get("siblingo_lulu_referral", "")
+    previous = await db.lulu_referrals.find_one({"_id": rid}) if re.fullmatch(r"[a-f0-9]{32}", rid) else None
+    created = parse_time(previous.get("created_at")) if previous else None
+    if not created or not timedelta(0) <= now() - created <= timedelta(days=REFERRAL_DAYS):
+        rid, created = secrets.token_hex(16), now()
+    cart, variant = await create_referral_cart(data, rid)
+    await db.lulu_referrals.update_one({"_id": rid}, {"$setOnInsert": {"created_at": created.isoformat(), "test": False},
+        "$set": {"last_cart_at": now().isoformat(), "handle": data.handle, "variant_id": variant["id"],
+                  "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
+    response.set_cookie("siblingo_lulu_referral", rid, max_age=max(1, int((created + timedelta(days=30) - now()).total_seconds())),
+                        httponly=True, secure=True, samesite="lax", path="/api/lulu")
+    response.headers["Cache-Control"] = "no-store"
+    return {"checkout_url": cart["checkoutUrl"], "referral_id": rid, "price": variant["price"], "currency": "USD"}
+
+
+@admin_router.post("/test-cart")
+async def test_cart(data: CheckoutInput):
+    rid = secrets.token_hex(16)
+    cart, variant = await create_referral_cart(data, rid, test=True)
+    await db.lulu_referrals.insert_one({"_id": rid, "test": True, "created_at": now().isoformat(), "handle": data.handle,
+                                      "variant_id": variant["id"], "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()})
+    return {"test": True, "referral_id": rid, "attributes_verified": True, "checkout_url": cart["checkoutUrl"],
+            "message": "Cart only: no order or charge. Ask Lulu to verify the referral on a merchant-side test order."}
+
+
+class TrackingApproval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    merchant_confirmation: str = Field(min_length=5, max_length=300)
+    merchant_order_test: str = Field(min_length=5, max_length=150)
+    test_referral_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@admin_router.post("/tracking")
+async def approve_tracking(data: TrackingApproval):
+    if not await db.lulu_referrals.find_one({"_id": data.test_referral_id, "test": True}):
+        raise HTTPException(400, "Record a verified test cart first")
+    await db.lulu_tracking.update_one({"_id": "configuration"}, {"$set": {**data.model_dump(), "updated_at": now().isoformat()}}, upsert=True)
+    return await tracking_config()
+
+
+class OrderEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_id: str = Field(pattern=r"^[A-Za-z0-9#_-]{1,60}$")
+    referral_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    ordered_at: datetime
+    net_merchandise: str = Field(max_length=20)
+    refunded_merchandise: str = Field(default="0.00", max_length=20)
+    evidence_ref: str = Field(min_length=5, max_length=200)
+    revision: int = Field(default=1, ge=1, le=10000)
+
+
+def order_amounts(data):
+    try:
+        gross, refunded = money_cents(data.net_merchandise), money_cents(data.refunded_merchandise)
+    except (ValueError, ArithmeticError):
+        raise HTTPException(400, "Invalid merchandise amount")
+    if refunded > gross:
+        raise HTTPException(400, "Refund cannot exceed net merchandise")
+    return gross, refunded, commission_cents(gross - refunded)
+
+
+@admin_router.post("/orders")
+async def record_order(data: OrderEvidence):
+    """Manual merchant statement reconciliation only. No customer fields accepted."""
+    ref = await db.lulu_referrals.find_one({"_id": data.referral_id, "test": False})
+    created = parse_time(ref.get("created_at")) if ref else None
+    ordered = data.ordered_at if data.ordered_at.tzinfo else data.ordered_at.replace(tzinfo=timezone.utc)
+    if not created or not timedelta(0) <= ordered - created <= timedelta(days=30) or ordered > now():
+        raise HTTPException(400, "No eligible recorded referral within the 30-day window")
+    gross, refunded, commission = order_amounts(data)
+    key = f"{data.order_id}:{data.revision}"
+    record = {"_id": key, "order_id": data.order_id, "revision": data.revision, "referral_id": data.referral_id,
+              "ordered_at": ordered.isoformat(), "net_merchandise_cents": gross, "refunded_merchandise_cents": refunded,
+              "commission_cents": commission, "currency": "USD", "evidence_ref": data.evidence_ref, "recorded_at": now().isoformat()}
+    old = await db.lulu_order_events.find_one({"_id": key})
+    if old:
+        if any(old.get(k) != v for k, v in record.items() if k != "recorded_at"):
+            raise HTTPException(409, "This revision already exists with different evidence. Use a new revision.")
+        return {"duplicate": True, "order_id": data.order_id}
+    previous = await db.lulu_order_events.find_one({"order_id": data.order_id}, sort=[("revision", -1)])
+    if data.revision != (previous["revision"] + 1 if previous else 1):
+        raise HTTPException(409, "Order revisions must be consecutive")
+    try:
+        await db.lulu_order_events.insert_one(record)
+    except Exception as exc:
+        if getattr(exc, "code", None) == 11000:
+            raise HTTPException(409, "Order revision was recorded concurrently. Refresh and retry.")
+        raise
+    return {"duplicate": False, "order_id": data.order_id, "commission_cents": commission}
+
+
+@admin_router.get("/status")
+async def status():
+    events = await db.lulu_order_events.find({}, {"_id": 0}).sort("revision", -1).to_list(10000)
+    latest = {}
+    for e in events:
+        latest.setdefault(e["order_id"], e)
+    payments = await db.lulu_payouts.find({}, {"_id": 0}).to_list(10000)
+    earned = sum(e["commission_cents"] for e in latest.values())
+    paid = sum(p["amount_cents"] for p in payments)
+    months = {}
+    for e in latest.values():
+        month = parse_time(e["ordered_at"]).astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m")
+        m = months.setdefault(month, {"month": month, "orders": 0, "net_merchandise_cents": 0, "commission_cents": 0})
+        m["orders"] += 1
+        m["net_merchandise_cents"] += e["net_merchandise_cents"] - e["refunded_merchandise_cents"]
+        m["commission_cents"] += e["commission_cents"]
+    return {"catalog_total": len(PUBLIC), "held_for_photos": sorted(set(PRODUCTS) - set(PUBLIC)),
+            "tracking": await tracking_config(), "refreshing": _refreshing, "last_refresh": _last_run, "refresh_failures": _last_errors,
+            "referrals": await db.lulu_referrals.count_documents({"test": False}),
+            "test_carts": await db.lulu_referrals.count_documents({"test": True}), "verified_orders": len(latest),
+            "earned_commission_cents": earned, "paid_commission_cents": paid, "outstanding_commission_cents": earned - paid, "currency": "USD",
+            "orders": list(latest.values()), "monthly_reports": sorted(months.values(), key=lambda m: m["month"], reverse=True),
+            "payouts": payments, "automated_order_feed": False,
+            "note": "Referral clicks and test carts are not sales. Earnings require merchant order evidence; refunds use new immutable revisions. Payouts are not collected automatically."}
+
+
+class PayoutEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payment_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    amount: str = Field(max_length=20)
+    paid_at: datetime
+    evidence_ref: str = Field(min_length=5, max_length=200)
+
+
+@admin_router.post("/payouts")
+async def record_payout(data: PayoutEvidence):
+    try:
+        amount = money_cents(data.amount)
+    except (ValueError, ArithmeticError):
+        raise HTTPException(400, "Invalid payment amount")
+    paid_at = data.paid_at if data.paid_at.tzinfo else data.paid_at.replace(tzinfo=timezone.utc)
+    if amount <= 0 or paid_at > now():
+        raise HTTPException(400, "Record only a positive payment already received")
+    record = {"_id": data.payment_id, "payment_id": data.payment_id, "amount_cents": amount,
+              "paid_at": paid_at.isoformat(), "evidence_ref": data.evidence_ref, "recorded_at": now().isoformat()}
+    old = await db.lulu_payouts.find_one({"_id": data.payment_id})
+    if old:
+        if any(old.get(k) != v for k, v in record.items() if k != "recorded_at"):
+            raise HTTPException(409, "Payment reference already has different evidence")
+        return {"duplicate": True}
+    await db.lulu_payouts.insert_one(record)
+    return {"duplicate": False, "recorded_only": True, "amount_cents": amount}
+
+
+async def refresh_all():
+    global _refreshing, _last_run, _last_errors
+    if _refreshing:
+        return
+    _refreshing = True
+    try:
+        handles = list(PUBLIC)
+        results = []
+        # Keep bulk work bounded so foreground size/look checks can join the queue.
+        for start in range(0, len(handles), 5):
+            results.extend(await asyncio.gather(
+                *(refresh_one(h, force=True) for h in handles[start:start + 5]), return_exceptions=True))
+        _last_errors = sum(isinstance(r, Exception) for r in results)
+        _last_run = now().isoformat()
+        LOG.info("Lulu refresh complete: products=%s failures=%s", len(results), _last_errors)
+    finally:
+        _refreshing = False
+
+
+async def refresh_loop():
+    await refresh_all()
+    while True:
+        local = now().astimezone(ZoneInfo("America/New_York"))
+        target = local.replace(hour=8, minute=0, second=0, microsecond=0)
+        if target <= local:
+            target += timedelta(days=1)
+        await asyncio.sleep((target.astimezone(timezone.utc) - now()).total_seconds())
+        await refresh_all()
+
+
+async def start():
+    try:
+        await reload_catalog()
+    except Exception:  # noqa: BLE001
+        LOG.exception("Lulu catalog reload failed; serving the reviewed seed only")
+    if os.environ.get("STARTUP_WRITES", "1").lower() in {"0", "off", "false", "readonly"}:
+        return
+    await db.lulu_order_events.create_index([("order_id", 1), ("revision", 1)], unique=True)
+    asyncio.create_task(refresh_loop())
+    import color_enrichment
+    asyncio.create_task(color_enrichment.enrich_missing(PUBLIC))
