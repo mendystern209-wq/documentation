@@ -752,20 +752,43 @@ async def record_payout(data: PayoutEvidence):
 
 
 async def refresh_all():
+    """Bulk availability sync from the merchant's public storefront export.
+
+    Exact shopper-initiated checks still use GraphQL in refresh_one(); the full-catalog
+    daily sync must not fan out into more than a thousand individual GraphQL calls."""
     global _refreshing, _last_run, _last_errors
     if _refreshing:
         return
     _refreshing = True
     try:
-        handles = list(PUBLIC)
-        results = []
-        # Keep bulk work bounded so foreground size/look checks can join the queue.
-        for start in range(0, len(handles), 5):
-            results.extend(await asyncio.gather(
-                *(refresh_one(h, force=True) for h in handles[start:start + 5]), return_exceptions=True))
-        _last_errors = sum(isinstance(r, Exception) for r in results)
+        import lulu_ingest
+        store = await lulu_ingest.fetch_store()
+        by_handle = {p.get("handle"): p for p in store if p.get("handle")}
+        checked_at = now().isoformat()
+        errors = 0
+        for handle in PUBLIC:
+            raw = by_handle.get(handle)
+            if not raw:
+                _cache[handle] = {"handle": handle, "checked_at": checked_at, "variants": [], "removed": True}
+                continue
+            try:
+                variants = []
+                for rv in lulu_ingest.variants_of(raw):
+                    v = dict(rv)
+                    compare = v.pop("compare_at_price", None)
+                    if compare:
+                        try:
+                            if money_cents(compare) > money_cents(v["price"]):
+                                v["compare_at"] = compare
+                        except (ValueError, ArithmeticError):
+                            pass
+                    variants.append(v)
+                _cache[handle] = {"handle": handle, "checked_at": checked_at, "variants": variants, "removed": False}
+            except Exception:  # noqa: BLE001
+                errors += 1
+        _last_errors = errors
         _last_run = now().isoformat()
-        LOG.info("Lulu refresh complete: products=%s failures=%s", len(results), _last_errors)
+        LOG.info("Lulu bulk refresh complete: products=%s storefront=%s failures=%s", len(PUBLIC), len(store), errors)
     finally:
         _refreshing = False
 
@@ -778,6 +801,11 @@ async def refresh_loop():
         if target <= local:
             target += timedelta(days=1)
         await asyncio.sleep((target.astimezone(timezone.utc) - now()).total_seconds())
+        try:
+            import lulu_ingest
+            await lulu_ingest.run(set(SEED_PRODUCTS), on_done=reload_catalog, concurrency=2)
+        except Exception:  # noqa: BLE001
+            LOG.exception("Daily Lulu ingestion failed")
         await refresh_all()
 
 
@@ -791,4 +819,4 @@ async def start():
     await db.lulu_order_events.create_index([("order_id", 1), ("revision", 1)], unique=True)
     asyncio.create_task(refresh_loop())
     import color_enrichment
-    asyncio.create_task(color_enrichment.enrich_missing(PUBLIC))
+    asyncio.create_task(color_enrichment.enrich_missing(SHOPPABLE))
