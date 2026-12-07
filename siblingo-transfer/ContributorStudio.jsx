@@ -7,6 +7,8 @@ import { Seo } from "../components/Seo";
 import { IdentityEditor } from "../components/community/IdentityEditor";
 import { CopyRow, Modal, money } from "../components/community/Bits";
 
+const PUBLIC_SITE_URL = "https://siblingo.co";
+
 const STATUS = { approved: ["Approved", "bg-success/10 text-success"], pending: ["In review", "bg-cream text-ink-soft"], needs_changes: ["Needs changes", "bg-gold/20 text-gold-text"], draft: ["Draft", "bg-cream text-ink-soft"] };
 
 const TABS = [
@@ -91,7 +93,7 @@ function LooksSection({ looks, onEdit, draft, onDiscardDraft }) {
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {!l.is_demo && <button onClick={() => onEdit(l)} data-testid={`studio-look-edit-${l.id}`} className="h-9 px-3 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:text-brand">{l.status === "needs_changes" ? "Fix & resubmit" : "Edit → new revision"}</button>}
             </div>
-            {l.status === "approved" && <div className="mt-3"><CopyRow label={l.listing_type === "head_to_toe" ? "Public listing link" : "Tracked approved-look link"} url={`${window.location.origin}${l.public_url || `/c/${l.collection_id}?look=${l.id}`}`} testid={`copy-look-link-${l.id}`} /></div>}
+            {l.status === "approved" && <div className="mt-3"><CopyRow label={l.listing_type === "head_to_toe" ? "Public listing link" : "Tracked approved-look link"} url={`${PUBLIC_SITE_URL}${l.public_url || `/c/${l.collection_id}?look=${l.id}`}`} testid={`copy-look-link-${l.id}`} /></div>}
             {l.listing_type === "head_to_toe" && <p className="mt-2 text-[11px] text-ink-soft" data-testid={`look-standalone-note-${l.id}`}>Standalone listings get their own public page once approved. They are not part of family matching or saved-search results.</p>}
           </li>); })}</ul>
       )}
@@ -185,8 +187,8 @@ function QuestionsSection({ qs, answer, setAnswer, reply }) {
 
 function ShareBoutiqueCard({ profile }) {
   if (!profile) return <section className="rounded-3xl border border-line bg-white p-5" data-testid="share-boutique-card"><p className="font-heading font-extrabold text-ink">Share your boutique</p><p className="mt-1 text-sm text-ink-soft">Set up your public identity first; then Siblingo creates your own boutique link for social sharing.</p></section>;
-  const shareUrl = `${window.location.origin}/api/share/u/${profile.handle}`;
-  const publicUrl = `${window.location.origin}/u/${profile.handle}`;
+  const shareUrl = `${PUBLIC_SITE_URL}/api/share/u/${profile.handle}`;
+  const publicUrl = `${PUBLIC_SITE_URL}/u/${profile.handle}`;
   const socialText = `Shop my boutique on Siblingo — ${profile.display_name}. Coordinated head-to-toe children's looks, reviewed before publishing.`;
   const encoded = encodeURIComponent(`${socialText} ${shareUrl}`);
   return <section className="overflow-hidden rounded-[2rem] border border-brand/25 bg-gradient-to-br from-blush/70 via-white to-cream shadow-soft" data-testid="share-boutique-card">

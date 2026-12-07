@@ -1088,6 +1088,15 @@ def _origin(request: Request) -> str:
     return f"{proto}://{host.split(',')[0].strip()}"
 
 
+def _public_origin(request: Request) -> str:
+    configured = (os.environ.get("PUBLIC_SITE_URL") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    origin = _origin(request)
+    host = origin.split("://", 1)[-1].split("/", 1)[0].lower()
+    return origin if host == "siblingo.co" or host.endswith(".siblingo.co") else "https://siblingo.co"
+
+
 def _share_page(title: str, description: str, image: str, target: str) -> HTMLResponse:
     """Crawler-readable preview (WhatsApp / iMessage / Facebook read no JS) that immediately sends people to the canonical SPA page.
     Contains only public collection / contributor data — never family names, sizes or measurements."""
@@ -1105,7 +1114,7 @@ def _share_page(title: str, description: str, image: str, target: str) -> HTMLRe
 
 @router.get("/share/c/{cid}")
 async def share_collection_preview(cid: str, request: Request, look: Optional[str] = None):
-    origin = _origin(request)
+    origin = _public_origin(request)
     c = await db.demo_collections.find_one({"id": cid}, {"_id": 0}) or await db.collections.find_one({"id": cid, "content_approved": True, "archived": {"$ne": True}, "archived_at": {"$exists": False}, "hidden": {"$ne": True}}, {"_id": 0})
     target = f"{origin}/c/{cid}" + (f"?look={_html.escape(look)}" if look else "")
     if not c:
@@ -1128,7 +1137,7 @@ async def share_collection_preview(cid: str, request: Request, look: Optional[st
 
 @router.get("/share/u/{handle}")
 async def share_contributor_preview(handle: str, request: Request):
-    origin = _origin(request)
+    origin = _public_origin(request)
     h = handle.lower().lstrip("@")
     p = await db.contributor_profiles.find_one({"handle": h})
     target = f"{origin}/u/{h}"
