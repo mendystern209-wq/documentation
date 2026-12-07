@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/main/siblingo-transfer/FamilyFilterPanel.jsx -o frontend/src/components/FamilyFilterPanel.jsx
+curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/4b95ad3c71f3ebe1a67a35194e8e0c82ba5b5c5f/siblingo-transfer/FamilyFilterPanel.jsx -o frontend/src/components/FamilyFilterPanel.jsx
 cd frontend
 yarn build >/tmp/familycolorbuild.log 2>&1 || { tail -80 /tmp/familycolorbuild.log; exit 1; }
 cd /app
