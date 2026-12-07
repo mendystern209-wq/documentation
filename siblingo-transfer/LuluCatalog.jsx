@@ -285,7 +285,7 @@ function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, depart
                 </div>
                 <button type="button" onClick={() => removePiece(piece.key)} aria-label={`Remove ${product.title || product.name}`} className="h-8 w-8 rounded-full border border-line text-ink-muted"><X size={14} className="mx-auto" /></button>
               </div>
-              {piece.source === "catalog" ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{(product.variants || []).map((v) => <option key={v.id} value={v.id} disabled={v.available === false}>{v.size} · {dollars(v.price)}{v.available === false ? " · sold out" : ""}</option>)}</select></label>
+              {piece.source === "catalog" ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{(product.variants || []).map((v) => <option key={v.id} value={v.id} disabled={v.available === false}>{v.size} · {dollars(v.price)}{v.available === false ? " · not available" : ""}</option>)}</select></label>
               : (product.sizes || []).length > 1 ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{product.sizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label> : <p className="mt-2 text-xs font-semibold text-ink-soft">One size</p>}
             </article>); })}
         </div>}
@@ -318,7 +318,7 @@ function ProductDetailsModal({ product, onClose }) {
           <div>
             <button type="button" onClick={() => setZoomed((v) => !v)} data-testid="product-image-zoom" className="block w-full rounded-2xl border border-line bg-[#fafafa] p-3 text-center" aria-label={zoomed ? "Zoom product image out" : "Zoom product image in"}>
               <div className="max-h-[62vh] overflow-auto">
-                <img src={product.image_url} alt={product.title} className={`mx-auto object-contain transition-transform ${zoomed ? "max-w-none scale-150 origin-top" : "max-h-[58vh] w-full"}`} />
+                {product.image_url ? <img src={product.image_url} alt={product.title} className={`mx-auto object-contain transition-transform ${zoomed ? "max-w-none scale-150 origin-top" : "max-h-[58vh] w-full"}`} /> : <div className="flex min-h-52 items-center justify-center px-8 text-center text-sm font-bold text-ink-soft">No product-only image available for this item.</div>}
               </div>
               <span className="mt-2 inline-block rounded-full bg-cream px-3 py-1 text-xs font-bold text-ink-soft">{zoomed ? "Press to zoom out" : "Press image to zoom in"}</span>
             </button>
@@ -338,7 +338,7 @@ function ProductDetailsModal({ product, onClose }) {
               <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
                 <table className="w-full text-sm">
                   <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th></tr></thead>
-                  <tbody>{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Sold out" : "Check availability"}</td></tr>)}</tbody>
+                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">Lulu does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
                 </table>
               </div>
               <p className="mt-2 text-xs text-ink-soft">The retailer confirms final price, stock, tax and shipping at checkout. Parents choose the final size.</p>
@@ -359,13 +359,18 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   const [notice, setNotice] = useState("");
   const [checkedVariant, setCheckedVariant] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [unavailableOpen, setUnavailableOpen] = useState(false);
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
+  const shoppingReady = p.shopping_ready !== false;
+  const availabilityCheckable = p.availability_checkable !== false;
+  const limitation = p.unavailable_reason || "Lulu does not provide enough exact product information for Siblingo to check this item.";
   async function verify() {
+    if (!availabilityCheckable) { setUnavailableOpen(true); setError(""); setNotice(""); return; }
     if (!variant) { setError("Choose a size so we can check availability for you."); setNotice(""); return; }
     setBusy(true); setError(""); setNotice(""); setCheckedVariant("");
     try { const { data } = await api.get(`/lulu/products/${p.handle}/availability`); setP(data); setCheckedVariant(selected); }
-    catch (e) { setError(e.response?.data?.detail || "Could not check store stock. Please try again."); }
+    catch (e) { setError(e.response?.data?.detail || "Could not check store availability. Please try again."); }
     finally { setBusy(false); }
   }
   async function shop() {
@@ -380,32 +385,40 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   return <article className="rounded-2xl border border-line bg-white overflow-hidden flex flex-col" data-testid={`lulu-product-${p.handle}`}>
     <div className="relative h-36 md:h-40 bg-[#fafafa] p-2">
       <button type="button" onClick={() => setDetailsOpen(true)} aria-label={`Open details for ${p.title}`} data-testid={`open-product-details-${p.handle}`} className="block h-full w-full cursor-zoom-in">
-        <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} />
+        {p.image_url ? <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="flex h-full w-full items-center justify-center px-4 text-center text-xs font-bold text-ink-soft">No product-only image</span>}
       </button>
       <button onClick={() => toggleSaved(p.handle)} aria-pressed={saved} aria-label={`${saved ? "Remove" : "Save"} ${p.title}`} className={`absolute top-2 right-2 rounded-full min-h-8 px-2 text-xs font-bold border shadow-sm ${saved ? "bg-brand text-white border-brand" : "bg-white text-ink border-line"}`}>{saved ? <><Check size={13} className="inline mr-1" />Saved</> : "Save"}</button>
     </div>
     <div className="p-3 flex flex-col flex-1 gap-2">
       <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<button type="button" onClick={() => setDetailsOpen(true)} className="text-left" data-testid={`open-product-title-${p.handle}`}><h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2 underline decoration-transparent hover:decoration-brand">{p.title}</h2></button></div>
+      {!shoppingReady && <p className="inline-flex w-fit rounded-full bg-cream px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-ink-soft" data-testid={`not-available-badge-${p.handle}`}>Not available</p>}
       <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : p.matching_price != null ? `From ${dollars(p.matching_price)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
       <div className="flex gap-1.5 items-center">
         <label className="sr-only" htmlFor={`size-${p.handle}`}>Choose the exact size</label>
-        <select id={`size-${p.handle}`} value={selected} onChange={e => { setSelected(e.target.value); setCheckedVariant(""); setError(""); }} className={`${compactField} min-w-0 flex-1`} aria-label={`Size for ${p.title}`}>
-          <option value="">Size</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${v.available === false ? " · Sold out" : v.available === null ? " · Check" : ""}`}</option>)}
+        <select id={`size-${p.handle}`} value={selected} disabled={!p.variants.length} onChange={e => { setSelected(e.target.value); setCheckedVariant(""); setError(""); }} className={`${compactField} min-w-0 flex-1 disabled:bg-cream disabled:text-ink-muted`} aria-label={`Size for ${p.title}`}>
+          <option value="">{p.variants.length ? "Size" : "No exact size provided"}</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${v.available === false ? " · Not available" : v.available === null ? " · Check" : ""}`}</option>)}
         </select>
         {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />Guide</a>}
       </div>
-      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is sold out." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent("Lulu Kids")}`}>Find this size at other stores</Link></>}</p>}
+      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent("Lulu Kids")}`}>Find this size at other stores</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className="min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40">Add to cart</button>
+          <button type="button" disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Add to cart</button>
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
-        <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy ${p.title}${variant ? ` size ${variant.size}` : ""} for a boutique listing`} data-testid={`copy-listing-${p.handle}`} className="w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40">Copy for listing</button>
+        <button disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy ${p.title}${variant ? ` size ${variant.size}` : ""} for a boutique listing`} data-testid={`copy-listing-${p.handle}`} className={`w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Copy for listing</button>
         {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
         {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
       </div>
     </div>
+    {unavailableOpen && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-ink/45 p-4" role="dialog" aria-modal="true" aria-label={`${p.title} availability information`} onClick={() => setUnavailableOpen(false)}>
+      <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-lift" onClick={(e) => e.stopPropagation()} data-testid={`unavailable-popup-${p.handle}`}>
+        <h3 className="font-heading text-lg font-black text-ink">Not available</h3>
+        <p className="mt-2 text-sm leading-relaxed text-ink-soft">{limitation}</p>
+        <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.canonical_url} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at Lulu</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
+      </div>
+    </div>}
     {detailsOpen && <ProductDetailsModal product={p} onClose={() => setDetailsOpen(false)} />}
   </article>;
 }
@@ -415,7 +428,8 @@ export function countLabel(d) {
   if (!d) return "0 styles";
   const listed = d.listed_total ?? d.catalog_total ?? 0;
   const base = d.total === listed ? `${listed} ${listed === 1 ? "style" : "styles"} in the catalog` : `${d.total} of ${listed} styles match your filters`;
-  return d.removed_at_store ? `${base} · ${d.removed_at_store} no longer sold by the store (not shown)` : base;
+  const incomplete = d.incomplete_total ? ` · ${d.incomplete_total} shown as not available` : "";
+  return (d.removed_at_store ? `${base} · ${d.removed_at_store} no longer sold by the store (not shown)` : base) + incomplete;
 }
 
 export default function LuluCatalog() {

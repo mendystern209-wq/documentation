@@ -128,7 +128,7 @@ async def resolve_item_images(items: list) -> list:
     the reviewed catalog (photo_status reviewed_product_only) or an approved, visible db product with a verified skin-free image.
     Anything else stays image-less; nothing is fetched or guessed."""
     import lulu_catalog
-    by_url = {_norm_url(p.get("canonical_url")): p for p in lulu_catalog.PUBLIC.values() if p.get("canonical_url") and p.get("image_url")}
+    by_url = {_norm_url(p.get("canonical_url")): p for p in lulu_catalog.SHOPPABLE.values() if p.get("canonical_url") and p.get("image_url")}
     out = []
     for i in items:
         canon = _norm_url(i.get("canonical_url"))
@@ -695,6 +695,8 @@ async def my_earnings(user: dict = Depends(get_current_user)):
 
 def _stripe_error(e):
     msg = getattr(e, "user_message", None) or str(e)
+    if "signed up for Connect" in msg or "enable Connect" in msg:
+        raise HTTPException(409, "Secure payout setup is temporarily unavailable. Please contact Siblingo support.")
     raise HTTPException(502, f"Stripe payout setup could not be completed: {msg[:180]}")
 
 
@@ -1144,7 +1146,7 @@ async def share_contributor_preview(handle: str, request: Request):
     if not p:
         return _share_page("Siblingo", "Dressed. Matched. Done.", "", target)
     n = await db.contributor_looks.count_documents({"contributor_user_id": p["user_id"], "status": "approved"})
-    return _share_page(f"{p['display_name']} (@{h})", (p.get("bio") or "A Siblingo contributor.")[:160] + f" · {n} approved look{'s' if n != 1 else ''}", "", target)
+    return _share_page(f"{p['display_name']} (@{h})", (p.get("bio") or "A Siblingo contributor.")[:160] + f" · {n} approved look{'s' if n != 1 else ''}", f"{origin}/hero-wardrobe.jpg", target)
 
 
 # ---- Listing builder: one private in-progress draft per signed-in contributor (never public, never auto-published) ----

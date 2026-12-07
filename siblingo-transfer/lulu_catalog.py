@@ -36,7 +36,25 @@ SEED = json.loads((Path(__file__).parent / "data/lulu_winter_reviewed.json").rea
 SEED_PRODUCTS = {p["handle"]: p for p in SEED["products"]}  # human-reviewed winter export (kept verbatim)
 PRODUCT_ONLY_STATUSES = {"reviewed_product_only", "screened_product_only"}
 PRODUCTS = dict(SEED_PRODUCTS)  # seed + broad trusted-Heimish ingestion (lulu_ingest), mutated in place by reload_catalog()
-PUBLIC = {h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url")}
+PUBLIC = dict(PRODUCTS)  # every browsable garment record, including incomplete entries shown as unavailable
+SHOPPABLE = {h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url") and p.get("variants")}
+
+
+def shopping_ready(p: dict) -> bool:
+    return p.get("photo_status") in PRODUCT_ONLY_STATUSES and bool(p.get("image_url")) and bool(p.get("variants"))
+
+
+def availability_checkable(p: dict) -> bool:
+    return bool(p.get("shopify_product_id") and p.get("variants"))
+
+
+def merchant_limitation(p: dict) -> str:
+    status = p.get("photo_status") or ""
+    if status == "held_person_detected":
+        return "A product-only image is not available for this item, so Siblingo cannot verify it yet."
+    if status == "held_no_image":
+        return "Lulu does not provide a product image for this item."
+    return "Lulu does not provide enough exact product information for Siblingo to check this item."
 
 
 async def reload_catalog():
@@ -47,18 +65,22 @@ async def reload_catalog():
     PRODUCTS.update(SEED_PRODUCTS)
     PRODUCTS.update(extra)
     PUBLIC.clear()
-    PUBLIC.update({h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url")})
+    PUBLIC.update(PRODUCTS)
+    SHOPPABLE.clear()
+    SHOPPABLE.update({h: p for h, p in PRODUCTS.items() if shopping_ready(p)})
+    if "_row_memo" in globals():
+        _row_memo.clear()
     await load_curation()  # owner occasion/category labels applied on top of store-derived ones
     import color_enrichment
     try:
-        await asyncio.wait_for(color_enrichment.load_into_products(PUBLIC), timeout=8)
+        await asyncio.wait_for(color_enrichment.load_into_products(SHOPPABLE), timeout=8)
     except Exception:
         pass
     LOG.info("Lulu catalog loaded: seed=%s ingested=%s public=%s curated=%s", len(SEED_PRODUCTS), len(extra), len(PUBLIC), len(CURATED))
     fam = None
     if os.environ.get("STARTUP_WRITES", "1").lower() not in {"0", "off", "false", "readonly"}:
         import lulu_family
-        fam = await lulu_family.sync(PUBLIC)  # truthful cross-department family candidates → ordinary matching
+        fam = await lulu_family.sync(SHOPPABLE)  # truthful cross-department family candidates → ordinary matching
     return {"seed": len(SEED_PRODUCTS), "ingested": len(extra), "public": len(PUBLIC), "family": fam}
 MERCHANT_BRAND = "Lulu Kids Clothing"
 FRESH_FOR = timedelta(hours=26)
@@ -125,6 +147,8 @@ async def graphql(query, variables):
 async def refresh_one(handle, force=False):
     if handle not in PUBLIC:
         raise HTTPException(404, "Product unavailable")
+    if not availability_checkable(PUBLIC[handle]):
+        raise HTTPException(422, merchant_limitation(PUBLIC[handle]))
     lock = _locks.setdefault(handle, asyncio.Lock())
     async with lock:
         old = _cache.get(handle)
@@ -229,7 +253,7 @@ def sale_summary(variants, verified):
 
 def verified_sales():
     out = []
-    for handle, p in PUBLIC.items():
+    for handle, p in SHOPPABLE.items():
         inv = _cache.get(handle)
         if not inv or inv.get("removed"):
             continue
@@ -248,7 +272,10 @@ def public_product(handle):
     row = {k: p[k] for k in ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")} | {"retailer": MERCHANT_BRAND, "curation_sources": p.get("curation_sources") or {}} | {
         "variants": variants, "checked_at": inventory.get("checked_at"), "stock_verified": verified,
         "removed": inventory.get("removed", False), "price_from": min((Decimal(v["price"]) for v in variants), default=None),
-        "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified)}
+        "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified),
+        "shopping_ready": shopping_ready(p), "availability_checkable": availability_checkable(p),
+        "unavailable_reason": None if availability_checkable(p) else merchant_limitation(p),
+        "availability_label": "Available to check" if shopping_ready(p) else "Not available"}
     for key in ("color", "colors", "color_details"):
         if p.get(key):
             row[key] = p[key]
@@ -445,8 +472,8 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
                   size: str = Query("", max_length=400), in_stock: bool = False, saved: str = Query("", max_length=20000), store: str = Query("", max_length=80), colors: str = Query("", max_length=160),
                   page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
     all_rows = catalog_rows()
-    removed = [p["handle"] for p in all_rows if not p["variants"]]  # the store no longer lists these (storefront returned no product) — counted separately, never shown
-    rows = [p for p in all_rows if p["variants"]]
+    removed = [p["handle"] for p in all_rows if p.get("removed")]  # storefront disappearance is explicit; incomplete records are still browsable
+    rows = list(all_rows)
     wanted = size_keys(size)
     facets = catalog_facets(rows)
     saved_handles = set(saved.split(",")) if saved else None
@@ -473,16 +500,22 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
                       (ceiling is None or money_cents(v["price"]) <= ceiling)]
         if candidates:
             matched.append((min(money_cents(v["price"]) for v in candidates) / 100, [v["size"] for v in candidates] if wanted else [], p))
-    if wanted_colours and sort == "featured":
-        matched.sort(key=lambda m: (_colour_rank(m, wanted_colours), m[2]["title"].casefold(), m[2]["handle"]))
+        elif not p["variants"] and not wanted and not in_stock and ceiling is None:
+            matched.append((None, [], p))  # incomplete browsing entry: visible, never presented as an exact-size or in-stock match
+    if sort == "featured":
+        if wanted_colours:
+            matched.sort(key=lambda m: (not m[2].get("shopping_ready"), _colour_rank(m, wanted_colours), m[2]["title"].casefold(), m[2]["handle"]))
+        else:
+            matched.sort(key=lambda m: (not m[2].get("shopping_ready"), m[2]["title"].casefold(), m[2]["handle"]))
     if sort.startswith("price_"):
-        matched.sort(key=lambda m: (m[0], m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
+        matched.sort(key=lambda m: (m[0] is None, m[0] if m[0] is not None else 0, m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
     elif sort == "name":
         matched.sort(key=lambda m: (m[2]["title"].casefold(), m[2]["handle"]))
     start = (page - 1) * limit
     products = [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in matched[start:start + limit]]
     body = {"products": products, "total": len(matched), "catalog_total": len(PUBLIC), "listed_total": len(PUBLIC) - len(removed), "removed_at_store": len(removed),
-            "held_for_photos": len(PRODUCTS) - len(PUBLIC), "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets,
+            "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE), "incomplete_total": len(PUBLIC) - len(SHOPPABLE),
+            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets,
             "tracking_enabled": await tracking_enabled_cached(), "refreshing": _refreshing,
             "last_refresh": _last_run, "refresh_failures": _last_errors}
     return JSONResponse(jsonable_encoder(body), headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20", "Vary": "Accept-Encoding"})
