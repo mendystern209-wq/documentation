@@ -429,13 +429,17 @@ export default function FamilyDeals() {
       )}
 
       {results && results.sleepwear_notes && results.sleepwear_notes.length > 0 && (
-        <ul data-testid="sleepwear-notes" className="mb-4 space-y-1.5">
-          {results.sleepwear_notes.map((n) => (
-            <li key={n.child_id} data-testid={`sleepwear-note-${n.child_id}`} className={`text-sm rounded-2xl px-4 py-2.5 border ${n.satisfiable ? "bg-white border-line text-ink-soft" : "bg-gold/10 border-gold/30 text-ink font-semibold"}`}>
-              <span className="font-bold">{n.nickname}</span> · {n.preference_label}{n.message ? ` — ${n.message}` : ""}
-            </li>
-          ))}
-        </ul>
+        <section data-testid="sleepwear-notes" className="mb-4 rounded-3xl border border-line bg-white p-4" aria-label="Sleepwear choices used in this search">
+          <p className="text-xs font-black uppercase tracking-wider text-ink-muted">Sleepwear choices used in this search</p>
+          <p className="mt-1 text-xs text-ink-soft">“Either” means both a nightgown and a pajama set may match for that child. Change a child's preference in Know Me.</p>
+          <ul className="mt-3 space-y-1.5">
+            {results.sleepwear_notes.map((n) => (
+              <li key={n.child_id} data-testid={`sleepwear-note-${n.child_id}`} className={`text-sm rounded-2xl px-4 py-2.5 border ${n.satisfiable ? "bg-cream/50 border-line text-ink-soft" : "bg-gold/10 border-gold/30 text-ink font-semibold"}`}>
+                <span className="font-bold">{n.nickname}</span> · {n.preference_label === "Either" ? "Either nightgown or pajama set" : n.preference_label}{n.message ? ` — ${n.message}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {results && results.results.length === 0 && results.catalog_count === 0 && (
