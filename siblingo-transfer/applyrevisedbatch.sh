@@ -1,6 +1,6 @@
 set -e
 cd /app
-base=https://raw.githubusercontent.com/mendystern209-wq/documentation/COMMITSHA/siblingo-transfer
+base=https://raw.githubusercontent.com/mendystern209-wq/documentation/55e9d8a6ad12b80fbd664cb302cb6dfc5f9318d2/siblingo-transfer
 curl -s -o /tmp/productmodal.py "$base/productmodal.py"
 curl -s -o /tmp/notifyprefs.py "$base/notifyprefs.py"
 curl -s -o /tmp/merchantname.py "$base/merchantname.py"
