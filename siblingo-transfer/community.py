@@ -1090,7 +1090,7 @@ def _origin(request: Request) -> str:
 
 def _public_origin(request: Request) -> str:
     configured = (os.environ.get("PUBLIC_SITE_URL") or "").strip().rstrip("/")
-    if configured:
+    if configured and "siblingo.co" in configured.lower():
         return configured
     origin = _origin(request)
     host = origin.split("://", 1)[-1].split("/", 1)[0].lower()
