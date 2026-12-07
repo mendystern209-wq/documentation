@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/REPLACEHASH/siblingo-transfer/itemcolorpixelveto.py -o /tmp/icp.py
+curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/5db1071c887dbe5d14a849483b2171546db841dc/siblingo-transfer/itemcolorpixelveto.py -o /tmp/icp.py
 python3 /tmp/icp.py
 python3 -m py_compile backend/item_search.py
 git add backend/item_search.py
