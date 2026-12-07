@@ -1700,7 +1700,11 @@ async def _match_core(children: list, data: MatchInput, user: Optional[dict]):
         resp["sleepwear_notes"] = [n for n in (sleepwear.preference_note(t, occ_products) for t in targets) if n]
     if not results:
         # Zero-result state: preserve the exact audience/criteria; never auto-broaden or show partials.
+        missing_sizes = [t.get("nickname") or "child" for t in targets if not _child_candidate_sizes(t)]
+        resp["missing_size_children"] = missing_sizes
         resp["zero_message"] = "No complete matches are currently available for everyone selected."
+        if missing_sizes:
+            resp["zero_message"] += " Add each selected child's current retailer size in Know Me so coverage can be proven exactly; Siblingo never guesses a size."
         if above:
             resp["zero_message"] = f"Nothing within your budget — {len(above)} matching {'set meets' if len(above) == 1 else 'sets meet'} every other rule but cost more."
         unmet = [n for n in resp.get("sleepwear_notes") or [] if not n["satisfiable"]]
