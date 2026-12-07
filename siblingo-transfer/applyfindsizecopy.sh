@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -s -o /tmp/findsizecopy.py https://raw.githubusercontent.com/mendystern209-wq/documentation/COMMITSHA/siblingo-transfer/findsizecopy.py
+curl -s -o /tmp/findsizecopy.py https://raw.githubusercontent.com/mendystern209-wq/documentation/32aed3ddf8b4d1371913e545cfb02b9c3d6fcd38/siblingo-transfer/findsizecopy.py
 python3 /tmp/findsizecopy.py
 cd frontend
 npm run build
