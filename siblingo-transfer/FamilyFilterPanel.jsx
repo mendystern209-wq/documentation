@@ -135,28 +135,107 @@ function Opt({ active, onClick, testid, children, role = "radio", sub }) {
 }
 
 
-const COLOR_ORDER = ["red", "orange", "yellow", "green", "blue", "navy", "purple", "pink", "cream", "white", "grey", "black", "brown"];
 const COLOR_HEX = { red: "#e11d48", orange: "#f97316", yellow: "#eab308", green: "#16a34a", blue: "#3b82f6", navy: "#1e3a8a", purple: "#8b5cf6", pink: "#ec4899", cream: "#f5e7c6", white: "#ffffff", grey: "#9ca3af", black: "#111827", brown: "#92400e" };
-const hueColor = (h) => h < 15 || h >= 345 ? "red" : h < 45 ? "orange" : h < 75 ? "yellow" : h < 155 ? "green" : h < 205 ? "blue" : h < 255 ? "navy" : h < 295 ? "purple" : "pink";
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return "#" + [f(0), f(8), f(4)].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+}
+function hexToHsl(hex) {
+  const n = parseInt(String(hex || "").replace("#", ""), 16);
+  if (!Number.isFinite(n)) return { h: 0, s: 0, l: 0 };
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  const d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) {
+    if (mx === r) h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  return { h: (h + 360) % 360, s, l };
+}
+function hexLerp(a, b, t) {
+  const parse = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const [ar, ag, ab] = parse(a), [br, bg, bb] = parse(b);
+  return "#" + [ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+function baseColorForPosition(position) {
+  if (position < 360) return hslToHex(position, 78, 52);
+  if (position < 385) return hexLerp("#c99564", "#6f4127", (position - 360) / 24);
+  if (position < 410) return hexLerp("#6688bd", "#14284f", (position - 385) / 24);
+  if (position < 425) return hexLerp("#050505", "#343434", (position - 410) / 14);
+  if (position < 450) return hexLerp("#686868", "#c5c5c5", (position - 425) / 24);
+  return hexLerp("#d8c9a9", "#ffffff", Math.min(1, (position - 450) / 49));
+}
+function shadeFor(position, tone) {
+  const base = baseColorForPosition(position);
+  const { h, s, l } = hexToHsl(base);
+  const targetLightness = tone <= 50 ? Math.max(0.035, l * Math.pow(tone / 50, 0.85)) : l + (0.965 - l) * Math.pow((tone - 50) / 50, 0.85);
+  const edge = Math.min(tone, 100 - tone);
+  const edgeFactor = edge < 12 ? edge / 12 : 1;
+  return hslToHex(h, Math.max(0, s * edgeFactor * 100), targetLightness * 100);
+}
+function describeShade(hex) {
+  const { h, s, l } = hexToHsl(hex);
+  if (l <= 0.09) return "black";
+  if (l >= 0.93) return "white";
+  if (s < 0.12) return "grey";
+  let family = "purple";
+  if (h < 13 || h >= 345) family = l < 0.32 ? "burgundy" : "red";
+  else if (h < 28) family = l < 0.48 ? "brown" : "orange";
+  else if (h < 48) family = l < 0.48 ? "olive" : "yellow";
+  else if (h < 155) family = "green";
+  else if (h < 255) family = l < 0.42 ? "navy" : "blue";
+  else if (h < 292) family = "purple";
+  else family = "pink";
+  return `${l < 0.34 ? "deep " : l > 0.7 ? "light " : ""}${family}`;
+}
+function familyForPosition(position, tone, hex) {
+  if (position >= 450) return tone < 62 ? "cream" : "white";
+  if (position >= 425) return "grey";
+  if (position >= 410) return "black";
+  if (position >= 385) return "navy";
+  if (position >= 360) return "brown";
+  const base = describeShade(hex).replace(/^deep |^light /, "");
+  return { burgundy: "red", olive: "green", gray: "grey" }[base] || base;
+}
+const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#c99564 72%,#6f4127 77%,#6688bd 77%,#14284f 82%,#050505 82%,#343434 85%,#686868 85%,#c5c5c5 90%,#d8c9a9 90%,#ffffff 100%)";
+const COLOR_SHORTCUTS = [
+  { label: "Brown", position: 374, tone: 45 },
+  { label: "Navy", position: 402, tone: 35 },
+  { label: "Black", position: 414, tone: 15 },
+  { label: "Grey", position: 437, tone: 50 },
+  { label: "Cream / white", position: 474, tone: 80 },
+];
 function RainbowColorPicker({ value = [], onChange }) {
-  const [hue, setHue] = useState(220);
-  const picked = hueColor(hue);
-  const add = (c) => { if (!value.includes(c) && value.length < 3) onChange([...value, c]); };
+  const [hue, setHue] = useState(330);
+  const [tone, setTone] = useState(62);
+  const color = shadeFor(hue, tone);
+  const shadeLabel = describeShade(color);
+  const family = familyForPosition(hue, tone, color);
+  const add = (c = family) => { if (!value.includes(c) && value.length < 3) onChange([...value, c]); };
   const remove = (c) => onChange(value.filter((x) => x !== c));
+  const chooseShortcut = (choice) => { setHue(choice.position); setTone(choice.tone); };
   return (
     <div data-testid="rainbow-color-picker" className="space-y-3">
-      <p className="text-xs text-ink-soft">Choose up to three colors. Sets must include the colors you choose.</p>
-      <div className="rounded-2xl border border-line p-3 bg-white">
-        <div className="flex items-center justify-between gap-3 mb-2"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span className="w-4 h-4 rounded-full border border-line" style={{ background: COLOR_HEX[picked] }} />{picked}</span></div>
-        <input type="range" min="0" max="359" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Rainbow color slider" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: "linear-gradient(90deg,red,orange,yellow,green,blue,navy,purple,pink,red)" }} />
-        <button type="button" onClick={() => add(picked)} data-testid="color-add-rainbow" className="mt-2 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold">Add this color</button>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {["cream", "white", "grey", "black", "brown"].map((c) => <button key={c} type="button" onClick={() => add(c)} data-testid={`color-neutral-${c}`} className="h-9 px-3 rounded-full border border-line bg-white text-xs font-bold text-ink inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-full border border-line" style={{ background: COLOR_HEX[c] }} />{c}</button>)}
+      <p className="text-xs text-ink-soft">Choose up to three colors. Sets must include the color families you choose.</p>
+      <div className="rounded-2xl border border-line p-3 bg-white space-y-2">
+        <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />{shadeLabel}</span></div>
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT }} />
+        <div className="flex text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span className="w-[72%]">Rainbow</span><span className="flex-1 text-center">Brown · navy · black · grey</span><span>Cream/white</span></div>
+        <div className="flex flex-wrap gap-1.5" aria-label="Quick neutral color choices">{COLOR_SHORTCUTS.map((choice) => <button key={choice.label} type="button" onClick={() => chooseShortcut(choice)} data-testid={`color-shortcut-${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} className={`min-h-8 rounded-full border px-2.5 text-[11px] font-bold ${hue >= choice.position - 12 && hue <= choice.position + 12 ? "border-brand bg-blush text-brand" : "border-line bg-white text-ink-soft"}`}>{choice.label}</button>)}</div>
+        <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
+        <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
+        <button type="button" onClick={() => add()} disabled={value.includes(family) || value.length >= 3} data-testid="color-add-rainbow" className="mt-1 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Add this color</button>
       </div>
       <div className="flex flex-wrap gap-1.5" data-testid="selected-color-chips">
         {value.length === 0 && <span className="text-xs text-ink-muted">No color selected — all colors are included.</span>}
-        {value.map((c) => <button key={c} type="button" onClick={() => remove(c)} data-testid={`selected-color-${c}`} className="h-9 px-3 rounded-full bg-blush border border-brand/30 text-xs font-bold text-brand inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-full border border-line" style={{ background: COLOR_HEX[c] }} />{c} ×</button>)}
+        {value.map((c) => <button key={c} type="button" onClick={() => remove(c)} data-testid={`selected-color-${c}`} className="h-9 px-3 rounded-full bg-blush border border-brand/30 text-xs font-bold text-brand inline-flex items-center gap-1.5 capitalize"><span className="w-3.5 h-3.5 rounded-full border border-line" style={{ background: COLOR_HEX[c] || color }} />{c} ×</button>)}
       </div>
     </div>
   );
