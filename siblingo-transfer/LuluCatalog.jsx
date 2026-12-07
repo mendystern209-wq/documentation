@@ -4,7 +4,8 @@ import { Search, RefreshCw, Ruler, ShoppingBag, Check, Users, ArrowRight, X, Ext
 import api from "../lib/apiClient";
 import LuluFamilyLook, {loadFamilyLook} from "./LuluFamilyLook";
 import { ListingBuilderTray, AccessoriesPanel, useBuilder } from "../components/ListingBuilderTray";
-import { addItem } from "../lib/listingBuilder";
+import { addItem, itemFromCatalog } from "../lib/listingBuilder";
+import { OutfitComposition } from "../components/OutfitComposition";
 
 const OCCASIONS = { weekday: "Weekday", school: "School", shabbos: "Shabbos", yom_tov: "Yom Tov", at_home: "At home", layering: "Layering" };
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
@@ -41,13 +42,24 @@ function hexLerp(a, b, t) {
   return "#" + [ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
 
+const NEUTRAL_STOPS = [
+  [360, "#a04a38"], [375, "#7b4a2e"], [385, "#6f4127"], [410, "#14284f"],
+  [425, "#050505"], [450, "#9a9a9a"], [475, "#f4ead7"], [499, "#ffffff"],
+];
+function neutralColorForPosition(position) {
+  if (position <= NEUTRAL_STOPS[0][0]) return NEUTRAL_STOPS[0][1];
+  for (let i = 1; i < NEUTRAL_STOPS.length; i++) {
+    const [pos, color] = NEUTRAL_STOPS[i];
+    if (position <= pos) {
+      const [prevPos, prevColor] = NEUTRAL_STOPS[i - 1];
+      return hexLerp(prevColor, color, (position - prevPos) / (pos - prevPos));
+    }
+  }
+  return NEUTRAL_STOPS[NEUTRAL_STOPS.length - 1][1];
+}
 function baseColorForPosition(position) {
   if (position < 360) return hslToHex(position, 78, 52);
-  if (position < 385) return hexLerp("#c99564", "#6f4127", (position - 360) / 24);
-  if (position < 410) return hexLerp("#6688bd", "#14284f", (position - 385) / 24);
-  if (position < 425) return hexLerp("#050505", "#343434", (position - 410) / 14);
-  if (position < 450) return hexLerp("#686868", "#c5c5c5", (position - 425) / 24);
-  return hexLerp("#d8c9a9", "#ffffff", Math.min(1, (position - 450) / 49));
+  return neutralColorForPosition(position);
 }
 
 function shadeFor(position, tone) {
@@ -59,14 +71,7 @@ function shadeFor(position, tone) {
   return hslToHex(h, Math.max(0, s * edgeFactor * 100), targetLightness * 100);
 }
 
-const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#c99564 72%,#6f4127 77%,#6688bd 77%,#14284f 82%,#050505 82%,#343434 85%,#686868 85%,#c5c5c5 90%,#d8c9a9 90%,#ffffff 100%)";
-const COLOR_SHORTCUTS = [
-  { label: "Brown", position: 374, tone: 45 },
-  { label: "Navy", position: 402, tone: 35 },
-  { label: "Black", position: 414, tone: 15 },
-  { label: "Gray", position: 437, tone: 50 },
-  { label: "Cream / white", position: 474, tone: 80 },
-];
+const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#a04a38 72.1%,#7b4a2e 75.2%,#6f4127 77.2%,#14284f 82.2%,#050505 85.2%,#9a9a9a 90.2%,#f4ead7 95.2%,#ffffff 100%)";
 
 function colorChoice(x) {
   const parts = String(x || "").split(":");
@@ -110,11 +115,10 @@ function RainbowColorPicker({ value, onChange }) {
     <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <div className="flex text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span className="w-[72%]">Rainbow</span><span className="flex-1 text-center">Brown · navy · black · gray</span><span>Cream/white</span></div>
-      <div className="flex flex-wrap gap-1.5" aria-label="Quick neutral color choices">{COLOR_SHORTCUTS.map((choice) => <button type="button" key={choice.label} onClick={() => { setHue(choice.position); setTone(choice.tone); }} data-testid={`color-shortcut-${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} className={`min-h-8 rounded-full border px-2.5 text-[11px] font-bold ${hue >= (choice.position - 12) && hue <= (choice.position + 12) ? "border-brand bg-blush text-brand" : "border-line bg-white text-ink-soft"}`}>{choice.label}</button>)}</div>
+      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
       <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
       <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
     </div>
@@ -298,8 +302,13 @@ function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, depart
 function ProductDetailsModal({ product, onClose }) {
   const [zoomed, setZoomed] = useState(false);
   const rows = product.variants || [];
+  useEffect(() => {
+    const closeOnEscape = (event) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label={`${product.title} details`} data-testid={`product-details-${product.handle}`} onClick={onClose}>
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label={`${product.title} details`} data-testid={`product-details-${product.handle}`} onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-3xl bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-5 py-3 backdrop-blur">
           <div className="min-w-0"><p className="text-xs font-black uppercase tracking-wider text-brand">Product details</p><h2 className="truncate font-heading text-xl font-black text-ink">{product.title}</h2></div>
@@ -527,7 +536,7 @@ export default function LuluCatalog() {
   const coordinationColorsReady = selectedColorValues.length >= 2;
   return <div data-testid="lulu-catalog">
     <div className="mb-5 flex flex-wrap gap-4 justify-between items-start">
-      <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">CATALOG</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">Explore the catalog.</h1><p className="mt-2 text-ink-soft text-sm max-w-2xl" data-testid="catalog-intro">Browse clothing by occasion, size, style, store and price. Check exact-size stock, save favorites, and add pieces to a head-to-toe listing.</p></div>
+      <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">CATALOG</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">Explore the catalog.</h1><p className="mt-2 text-ink-soft text-sm max-w-2xl" data-testid="catalog-intro">Browse clothing by occasion, size, style, store and price. Save favorites and add pieces to a head-to-toe listing; the retailer confirms final price and availability.</p></div>
       <div className="flex flex-wrap gap-2 items-center">
         <Link to="/family-deals" data-testid="catalog-family-collections-cta" className="inline-flex min-h-11 items-center gap-2 px-5 rounded-full bg-brand text-white font-bold text-sm shadow-soft hover:shadow-lift hover:-translate-y-0.5 transition-all"><Users size={16} /> Curated family sets <ArrowRight size={15} /></Link>
         <button type="button" onClick={() => setMissingOpen((v) => !v)} aria-expanded={missingOpen} aria-controls="missing-size-panel" data-testid="catalog-missing-size-toggle" className={`inline-flex min-h-10 items-center gap-1.5 px-4 rounded-full border text-sm font-semibold transition-colors ${missingOpen ? "bg-ink text-white border-ink" : "border-line text-ink hover:bg-blush/40"}`}><Ruler size={15} /> Find a missing size</button>
@@ -541,7 +550,7 @@ export default function LuluCatalog() {
         </div>
         <SizePicker options={data?.facets.sizes || []} value={filters.size} onChange={(v) => { update("size", v); }} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="flex items-center gap-2 min-h-9" data-testid="missing-size-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Only show pieces in stock in those sizes</label>
+          <label className="flex items-center gap-2 min-h-9" data-testid="missing-size-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Only show pieces marked available in those sizes</label>
           <Link to={`/find-item${filters.size ? `?size=${encodeURIComponent(sizeList(filters.size)[0])}` : ""}`} data-testid="missing-size-other-stores" className="underline font-semibold text-ink">Search other stores for this size</Link>
         </div>
       </section>
@@ -567,7 +576,7 @@ export default function LuluCatalog() {
       </div>
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
-        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />In stock in the selected size</label>
+        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Marked available in the selected size</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
         <button onClick={() => { setFilters({ q: "", occasion: "", department: "", category: "", season: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" }); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
       </div>
@@ -581,7 +590,13 @@ export default function LuluCatalog() {
       {!copyTrayOpen ? <button type="button" onClick={() => setCopyTrayOpen(true)} data-testid="open-listing-copy-tray" className="mx-auto flex min-h-12 items-center gap-2 rounded-full bg-ink px-5 text-sm font-black text-white shadow-lift">Listing tray · {copyTray.length} copied</button> : (
         <section className="rounded-3xl border border-line bg-white p-4 shadow-lift" aria-label="Listing copy tray">
           <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-brand">Listing copy tray</p><p className="text-sm font-bold text-ink">{copyTray.length} item{copyTray.length === 1 ? "" : "s"} ready to paste</p></div><button type="button" onClick={() => setCopyTrayOpen(false)} aria-label="Close listing tray" className="h-9 w-9 rounded-full border border-line"><X size={15} className="mx-auto" /></button></div>
-          <ul className="mt-3 max-h-40 space-y-2 overflow-y-auto">{copyTray.map((entry) => <li key={entry.key} className="flex items-center gap-2 rounded-2xl bg-cream/60 p-2 text-xs" data-testid={`copy-tray-item-${entry.key}`}><img src={entry.product.image_url} alt="" className="h-10 w-9 rounded-lg bg-white object-contain" /><span className="min-w-0 flex-1 truncate font-semibold text-ink">{entry.product.title} · {entry.variant.size}</span><button type="button" onClick={() => setCopyTray((items) => items.filter((x) => x.key !== entry.key))} aria-label={`Remove ${entry.product.title}`} className="h-7 w-7 rounded-full border border-line bg-white"><X size={12} className="mx-auto" /></button></li>)}</ul>
+          <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1" data-testid="copy-tray-worn-layout">
+            <OutfitComposition
+              items={copyTray.map((entry) => ({ ...itemFromCatalog(entry.product, entry.variant, "clothing"), key: entry.key }))}
+              onRemove={(item) => setCopyTray((items) => items.filter((x) => x.key !== item.key))}
+              showDetails
+            />
+          </div>
           <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => { setCopyTray([]); setCopyTrayOpen(false); }} data-testid="clear-listing-copy-tray" className="min-h-10 rounded-full border border-line text-xs font-bold text-ink-soft">Clear</button><button type="button" onClick={pasteCopyTray} data-testid="paste-listing-copy-tray" className="min-h-10 rounded-full bg-brand text-xs font-black text-white">Done — paste into draft</button></div>
           <p className="mt-2 text-[11px] text-ink-soft">Paste goes into your current styling-studio draft. Nothing publishes automatically.</p>
         </section>)}
