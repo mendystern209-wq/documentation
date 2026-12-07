@@ -126,9 +126,32 @@ function EarningsSection({ earn, tl, range, setRange }) {
   );
 }
 
-function PayoutSection({ earn }) {
+function PayoutSection({ earn, payout, startPayout, correctPayout, busy }) {
+  const p = payout?.payout;
   return (
     <section data-testid="studio-payout" className="space-y-5">
+      <div className="rounded-3xl border border-brand/25 bg-white p-5" data-testid="secure-payout-setup">
+        <p className="text-xs font-black uppercase tracking-wide text-brand">Secure payout details</p>
+        {!p ? <p className="mt-2 text-sm text-ink-muted">Loading payout setup…</p> : !p.connected ? (
+          <>
+            <p className="mt-2 text-sm text-ink-soft">Connect your bank, identity and tax details directly in Stripe. Siblingo does not receive or store your full bank account or routing number.</p>
+            <button type="button" onClick={startPayout} disabled={busy} data-testid="connect-payout-btn" className="mt-4 h-11 px-5 rounded-full bg-brand text-white text-sm font-black disabled:opacity-50">Set up secure payout</button>
+          </>
+        ) : (
+          <>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className={`rounded-full px-3 py-1 text-xs font-black ${p.payouts_enabled ? "bg-success/10 text-success" : "bg-gold/15 text-gold-text"}`} data-testid="payout-connection-status">{p.payouts_enabled ? "Payout ready" : p.details_submitted ? "Stripe review in progress" : "Setup incomplete"}</span>
+              {p.bank && <span className="text-xs text-ink-soft" data-testid="payout-bank-summary">{p.bank.bank_name || "Bank"} ending in {p.bank.last4}</span>}
+            </div>
+            {!!p.requirements_due.length && <p className="mt-2 text-xs text-gold-text" data-testid="payout-requirements-note">Stripe still needs {p.requirements_due.length} item{p.requirements_due.length === 1 ? "" : "s"} before payouts are enabled.</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!p.details_submitted && <button type="button" onClick={startPayout} disabled={busy} data-testid="finish-payout-btn" className="h-10 px-4 rounded-full bg-brand text-white text-xs font-black disabled:opacity-50">Finish setup</button>}
+              {p.details_submitted && <button type="button" onClick={correctPayout} disabled={busy} data-testid="correct-payout-btn" className="h-10 px-4 rounded-full border border-line bg-white text-xs font-black text-ink disabled:opacity-50">Correct bank or tax details</button>}
+            </div>
+            <p className="mt-2 text-[11px] text-ink-muted">{p.storage_note}</p>
+          </>
+        )}
+      </div>
       {!earn ? <p className="text-sm text-ink-muted">Loading…</p> : (
         <>
           <div className="grid sm:grid-cols-2 gap-4">
@@ -202,9 +225,11 @@ export default function ContributorStudio() {
   const [edit, setEdit] = useState(null);
   const [draft, setDraft] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [payout, setPayout] = useState(null);
+  const [payoutBusy, setPayoutBusy] = useState(false);
   const discardDraft = async () => { try { await api.delete("/me/listing-draft"); localStorage.removeItem("siblingo-listing-builder"); setDraft(null); toast.success("Draft discarded"); } catch { toast.error("Could not discard the draft"); } };
   useEffect(() => { api.get(`/me/earnings/timeline?days=${range === "all" ? 0 : range}`).then(({ data }) => setTl(data)).catch(() => {}); }, [range]);
-  const load = () => { api.get("/me/looks").then(({ data }) => setLooks(data.looks)).catch(() => {}); api.get("/me/listing-draft").then(({ data }) => setDraft(data.draft)).catch(() => {}); api.get("/me/earnings").then(({ data }) => setEarn(data)).catch(() => {}); api.get("/me/questions").then(({ data }) => setQs(data.questions)).catch(() => {}); api.get("/me/contributor-profile").then(({ data }) => setProfile(data.profile)).catch(() => {}); };
+  const load = () => { api.get("/me/looks").then(({ data }) => setLooks(data.looks)).catch(() => {}); api.get("/me/listing-draft").then(({ data }) => setDraft(data.draft)).catch(() => {}); api.get("/me/earnings").then(({ data }) => setEarn(data)).catch(() => {}); api.get("/me/questions").then(({ data }) => setQs(data.questions)).catch(() => {}); api.get("/me/contributor-profile").then(({ data }) => setProfile(data.profile)).catch(() => {}); api.get("/me/payout").then(({ data }) => setPayout(data)).catch(() => setPayout({ payout: null })); };
   useEffect(() => { load(); }, []);
   useEffect(() => { if (tabParam && !TABS.some((t) => t.key === tabParam)) navigate("/studio", { replace: true }); }, [tabParam, navigate]);
   const reply = async (q) => {
@@ -212,6 +237,16 @@ export default function ContributorStudio() {
     catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
   };
   const openEdit = (l) => setEdit({ ...l, base_revision: l.revision, itemsDraft: (l.items_full || l.items).map((it) => ({ name: it.name, url: it.url || "", category: it.category, audience: it.audience, variant: it.variant || "", price: it.price ?? "" })) });
+  const startPayout = async () => {
+    setPayoutBusy(true);
+    try { const { data } = await api.post("/me/payout/connect"); toast.success(data.note || "Continue securely in Stripe"); window.location.assign(data.url); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Payout setup is not available yet"); setPayoutBusy(false); }
+  };
+  const correctPayout = async () => {
+    setPayoutBusy(true);
+    try { const { data } = await api.post("/me/payout/correction-link"); toast.success(data.note || "Correct details securely in Stripe"); window.location.assign(data.url); }
+    catch (e) { toast.error(e?.response?.data?.detail || "Could not open payout correction"); setPayoutBusy(false); }
+  };
   const counts = { looks: looks.length + (draft?.item_count ? 1 : 0), questions: qs.filter((q) => !q.answer).length };
   return (
     <div className="max-w-4xl mx-auto py-6 sm:py-10 space-y-8" data-testid="contributor-studio">
@@ -231,7 +266,7 @@ export default function ContributorStudio() {
       {tab.key === "overview" && <><ShareBoutiqueCard profile={profile} /><IdentityEditor /></>}
       {tab.key === "looks" && <LooksSection looks={looks} onEdit={openEdit} draft={draft} onDiscardDraft={discardDraft} />}
       {tab.key === "earnings" && <EarningsSection earn={earn} tl={tl} range={range} setRange={setRange} />}
-      {tab.key === "payout" && <PayoutSection earn={earn} />}
+      {tab.key === "payout" && <PayoutSection earn={earn} payout={payout} startPayout={startPayout} correctPayout={correctPayout} busy={payoutBusy} />}
       {tab.key === "questions" && <QuestionsSection qs={qs} answer={answer} setAnswer={setAnswer} reply={reply} />}
 
       {edit && <EditLookDialog look={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}

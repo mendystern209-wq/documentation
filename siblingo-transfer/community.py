@@ -15,12 +15,14 @@ import json
 from pydantic import BaseModel, Field
 
 import ratelimit
+import stripe
 from auth import get_current_user, get_optional_user, require_admin
 from db import db
 from listing_gate import SAFE_IMAGE_STATUSES
 
 router = APIRouter()
 NOW = lambda: datetime.now(timezone.utc).isoformat()  # noqa: E731
+stripe.api_key = os.environ.get("STRIPE_SECRET_KEY") or ""
 # Example/demo collections, looks and contributors are illustrative only. Real listings exist now, so they are hidden from every
 # user-facing surface unless explicitly enabled (automated demo-era suites). Records are kept, never deleted.
 DEMO_CONTENT = (os.environ.get("DEMO_CONTENT_ENABLED") or "false").strip().lower() == "true"
@@ -691,6 +693,118 @@ async def my_earnings(user: dict = Depends(get_current_user)):
     }
 
 
+def _stripe_error(e):
+    msg = getattr(e, "user_message", None) or str(e)
+    raise HTTPException(502, f"Stripe payout setup could not be completed: {msg[:180]}")
+
+
+def _connect_public(account):
+    banks = (account.get("external_accounts", {}) or {}).get("data", []) if account else []
+    bank = banks[0] if banks else None
+    return {
+        "connected": bool(account),
+        "account_id_last4": (account.get("id") or "")[-4:] if account else "",
+        "details_submitted": bool(account and account.get("details_submitted")),
+        "payouts_enabled": bool(account and account.get("payouts_enabled")),
+        "charges_enabled": bool(account and account.get("charges_enabled")),
+        "requirements_due": ((account.get("requirements") or {}).get("currently_due") or []) if account else [],
+        "bank": {"bank_name": bank.get("bank_name"), "last4": bank.get("last4"), "currency": bank.get("currency")} if bank else None,
+        "storage_note": "Bank and tax details are entered and corrected directly in Stripe. Siblingo stores only the connected-account status, never the full bank account or routing number.",
+    }
+
+
+async def _load_connect_account(user):
+    ref = user.get("stripe_connect") or {}
+    acct_id = ref.get("account_id") or ""
+    if not acct_id:
+        return None, ref
+    try:
+        return stripe.Account.retrieve(acct_id), ref
+    except stripe.error.StripeError as e:
+        _stripe_error(e)
+
+
+@router.get("/me/payout")
+async def my_payout(user: dict = Depends(get_current_user)):
+    account, ref = await _load_connect_account(user)
+    return {"payout": _connect_public(account), "terms_accepted": bool(user.get("stylist_terms_acceptance")), "commission_pct": user.get("commission_pct") or 0, "available_recorded": round(float(user.get("affiliate_revenue") or 0) * float(user.get("commission_pct") or 0) / 100 - float(user.get("affiliate_paid") or 0), 2)}
+
+
+@router.post("/me/payout/connect")
+async def start_payout_connect(request: Request, user: dict = Depends(get_current_user)):
+    if not stripe.api_key:
+        raise HTTPException(503, "Stripe is not configured on the server yet")
+    uid = str(user["_id"])
+    ref = user.get("stripe_connect") or {}
+    acct_id = ref.get("account_id") or ""
+    try:
+        if not acct_id:
+            account = stripe.Account.create(type="express", country="US", email=user.get("email"), business_type="individual", capabilities={"transfers": {"requested": True}}, metadata={"siblingo_user_id": uid})
+            acct_id = account["id"]
+            ref = {"account_id": acct_id, "created_at": NOW()}
+            await db.users.update_one({"_id": user["_id"]}, {"$set": {"stripe_connect": ref}})
+        base = os.environ.get("FRONTEND_URL") or str(request.base_url).rstrip("/")
+        link = stripe.AccountLink.create(account=acct_id, refresh_url=f"{base}/studio/payout?connect=refresh", return_url=f"{base}/studio/payout?connect=return", type="account_onboarding")
+        await db.users.update_one({"_id": user["_id"]}, {"$set": {"stripe_connect.last_onboarding_at": NOW()}})
+        return {"url": link["url"], "note": "Continue securely in Stripe. Siblingo never receives your full bank account or routing number."}
+    except stripe.error.StripeError as e:
+        _stripe_error(e)
+
+
+@router.post("/me/payout/correction-link")
+async def payout_correction_link(user: dict = Depends(get_current_user)):
+    account, ref = await _load_connect_account(user)
+    if not account:
+        raise HTTPException(400, "Set up secure payout details first")
+    try:
+        link = stripe.Account.create_login_link(account["id"])
+        await db.users.update_one({"_id": user["_id"]}, {"$set": {"stripe_connect.last_correction_link_at": NOW()}})
+        return {"url": link["url"], "note": "Correct bank, tax, identity or payout details directly in Stripe."}
+    except stripe.error.StripeError as e:
+        _stripe_error(e)
+
+
+@router.get("/admin/payouts")
+async def admin_payouts(admin: dict = Depends(require_admin)):
+    rows = []
+    async for user in db.users.find({"commission_pct": {"$gt": 0}}, {"email": 1, "commission_pct": 1, "affiliate_revenue": 1, "affiliate_paid": 1, "stripe_connect": 1}):
+        available = round(float(user.get("affiliate_revenue") or 0) * float(user.get("commission_pct") or 0) / 100 - float(user.get("affiliate_paid") or 0), 2)
+        account = None
+        acct_id = (user.get("stripe_connect") or {}).get("account_id")
+        if acct_id and stripe.api_key:
+            try: account = stripe.Account.retrieve(acct_id)
+            except stripe.error.StripeError: account = None
+        rows.append({"user_id": str(user["_id"]), "email": user.get("email"), "commission_pct": user.get("commission_pct") or 0, "available": available, "paid": float(user.get("affiliate_paid") or 0), "payout": _connect_public(account)})
+    return {"payouts": rows, "process": "Verify owner-recorded commission first; only send a Stripe transfer when the stylist's Stripe account has payouts_enabled and the platform balance covers the amount. Record every payout with amount, transfer id and admin note."}
+
+
+class AdminPayoutIn(BaseModel):
+    amount: float = Field(gt=0)
+    note: str = Field("", max_length=240)
+
+
+@router.post("/admin/payouts/{user_id}/send")
+async def admin_send_payout(user_id: str, data: AdminPayoutIn, admin: dict = Depends(require_admin)):
+    user = await db.users.find_one({"_id": user_id}) or await db.users.find_one({"_id": __import__("bson").ObjectId(user_id) if re.fullmatch(r"[0-9a-fA-F]{24}", user_id) else None})
+    if not user:
+        raise HTTPException(404, "Stylist not found")
+    acct_id = (user.get("stripe_connect") or {}).get("account_id")
+    if not acct_id:
+        raise HTTPException(400, "Stylist has not connected payout details")
+    try:
+        account = stripe.Account.retrieve(acct_id)
+        if not account.get("payouts_enabled"):
+            raise HTTPException(400, "Stripe says this stylist is not payout-enabled yet")
+        transfer = stripe.Transfer.create(amount=int(round(data.amount * 100)), currency="usd", destination=acct_id, description=f"Siblingo stylist payout {user.get('email')}", metadata={"admin": admin.get("email", ""), "note": data.note[:120]})
+    except stripe.error.StripeError as e:
+        _stripe_error(e)
+    rec = {"id": str(uuid.uuid4()), "user_id": str(user["_id"]), "amount": round(data.amount, 2), "currency": "usd", "stripe_transfer_id": transfer["id"], "admin": admin.get("email"), "note": data.note.strip(), "created_at": NOW()}
+    await db.contributor_payouts.insert_one(rec)
+    await db.users.update_one({"_id": user["_id"]}, {"$inc": {"affiliate_paid": round(data.amount, 2)}})
+    await _audit(admin["email"], "payout.send", str(user["_id"]), {"amount": rec["amount"], "transfer": transfer["id"]})
+    return {"payout": rec}
+
+
 # ---------------------------------------------------------------- partner desk (role-restricted: affiliate flag or admin)
 @router.get("/partner/desk")
 async def partner_desk(user: dict = Depends(get_current_user)):
@@ -1092,7 +1206,7 @@ async def discard_listing_draft(user: dict = Depends(get_current_user)):
 
 ACCESSORY_CLASSES = ("finishing_piece", "accessory")
 ACCESSORY_CATEGORIES = ("socks", "tights", "tights_socks", "hat", "hats", "cap", "caps", "shoes", "shoe socks", "footwear", "hair", "hair_accessory", "hair_accessories", "belt", "jewelry", "accessory", "accessories")
-MAIN_GARMENT_CATEGORIES = ("tops", "bottoms", "dresses", "pajamas", "outerwear", "sweater", "sweaters", "jumper", "jumpers", "robe", "robes", "vest", "vests", "cardigan", "cardigans", "blazer", "blazers")
+CATALOG_MAIN_GARMENT_CATEGORIES = ("tops", "bottoms", "dresses", "pajamas", "outerwear", "sweater", "sweaters", "jumper", "jumpers", "robe", "robes", "vest", "vests", "cardigan", "cardigans", "blazer", "blazers")
 
 
 @router.get("/builder/accessories")
@@ -1100,7 +1214,7 @@ async def builder_accessories(audience: str = "", limit: int = 60):
     """Approved, public finishing pieces only: hidden/unapproved drafts (e.g. PatPat socks/hat) never appear here."""
     q = {"approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True}, "demo": {"$ne": True}, "status": {"$nin": ["draft", "archived", "rejected"]},
          "image_approved": True, "price_verified": True, "link_verified": True,
-         "category": {"$nin": list(MAIN_GARMENT_CATEGORIES)}, "clothing_type": {"$nin": list(MAIN_GARMENT_CATEGORIES)},
+         "category": {"$nin": list(CATALOG_MAIN_GARMENT_CATEGORIES)}, "clothing_type": {"$nin": list(CATALOG_MAIN_GARMENT_CATEGORIES)},
          "$or": [{"listing_class": {"$in": list(ACCESSORY_CLASSES)}}, {"category": {"$in": list(ACCESSORY_CATEGORIES)}}, {"clothing_type": {"$in": list(ACCESSORY_CATEGORIES)}}]}
     if audience in ("girls", "boys", "baby"):
         q["gender"] = {"$in": {"girls": ["girl", "unisex"], "boys": ["boy", "unisex"], "baby": ["unisex", "girl", "boy"]}[audience]}
