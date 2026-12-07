@@ -1,6 +1,6 @@
 set -e
 cd /app
-base=https://raw.githubusercontent.com/mendystern209-wq/documentation/REPLACEHASH/siblingo-transfer
+base=https://raw.githubusercontent.com/mendystern209-wq/documentation/08bf63dcbf8bd7c981c35d0e0caa69a3011e3e56/siblingo-transfer
 curl -LfsS $base/itemcolorstrict.py -o /tmp/ics.py
 python3 /tmp/ics.py
 python3 -m py_compile backend/item_search.py
