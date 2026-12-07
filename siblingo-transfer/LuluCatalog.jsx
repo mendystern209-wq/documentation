@@ -128,6 +128,14 @@ function RainbowColorPicker({ value, onChange }) {
 }
 
 export const sizeList = (v) => (v || "").split(",").map((x) => x.trim()).filter(Boolean);
+const COPY_TRAY_KEY = "siblingo-listing-copy-tray-v1";
+function loadCopyTray() {
+  try { const raw = JSON.parse(localStorage.getItem(COPY_TRAY_KEY) || "[]"); return Array.isArray(raw) ? raw.filter((x) => x?.key && x?.product?.canonical_url && x?.variant) : []; } catch { return []; }
+}
+function copyTrayProduct(product, variant) {
+  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, departments: product.departments || [], gender: product.gender || "", variants: [variant] };
+}
+
 
 // Multi-select exact merchant sizes (ORed). No conversion between brands or labels — only sizes the catalog actually lists.
 export function SizePicker({ options, value, onChange }) {
@@ -334,7 +342,7 @@ function ProductDetailsModal({ product, onClose }) {
   );
 }
 
-function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToListing, targetLabel }) {
+function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyForListing, targetLabel }) {
   const [p, setP] = useState(item);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -383,7 +391,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, addToLi
           <button type="button" disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className="min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40">Add to cart</button>
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
-        <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can add it to your boutique listing."); setNotice(""); return; } const r=addToListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not add this item."); setNotice(""); } }} aria-label={`Build a boutique listing with ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`add-listing-${p.handle}`} className="w-full min-h-8 text-xs text-ink-soft underline underline-offset-2 disabled:opacity-40">Build boutique listing</button>
+        <button disabled={busy} onClick={()=>{ if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy ${p.title}${variant ? ` size ${variant.size}` : ""} for a boutique listing`} data-testid={`copy-listing-${p.handle}`} className="w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40">Copy for listing</button>
         {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
         {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
@@ -421,6 +429,35 @@ export default function LuluCatalog() {
     return msg;
   };
   const [builder, setBuilder] = useBuilder();
+  const [copyTray, setCopyTray] = useState(loadCopyTray);
+  const [copyTrayOpen, setCopyTrayOpen] = useState(false);
+  useEffect(() => { try { localStorage.setItem(COPY_TRAY_KEY, JSON.stringify(copyTray)); } catch {} }, [copyTray]);
+  const copyForListing = (product, variant) => {
+    const key = `${product.handle}::${variant?.id || variant?.size || "one-size"}`;
+    if (copyTray.some((entry) => entry.key === key)) return { ok: false, reason: "That exact item is already in your listing tray." };
+    const entry = { key, product: copyTrayProduct(product, variant), variant, added_at: new Date().toISOString() };
+    setCopyTray((items) => [...items, entry]);
+    setCopyTrayOpen(true);
+    return { ok: true, reason: `${product.title}, size ${variant.size}, copied to your listing tray.` };
+  };
+  const pasteCopyTray = () => {
+    let next = builder;
+    let added = 0;
+    const remaining = [];
+    const problems = [];
+    for (const entry of copyTray) {
+      const result = addItem(next, entry.product, entry.variant, "clothing");
+      if (result.ok) { next = result.builder; added += 1; }
+      else {
+        if (!/already in your listing/i.test(result.reason)) { remaining.push(entry); problems.push(result.reason); }
+      }
+    }
+    if (added) setBuilder(next);
+    setCopyTray(remaining);
+    if (!remaining.length) setCopyTrayOpen(false);
+    setLookNotice(added ? `${added} copied item${added === 1 ? "" : "s"} pasted into your styling draft.${problems.length ? ` ${problems[0]}` : ""}` : (problems[0] || "Nothing new to paste."));
+    if (added) setTimeout(() => document.getElementById("listing-builder")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  };
   const [accessoriesOpen, setAccessoriesOpen] = useState(false);
   const [coordinationOpen, setCoordinationOpen] = useState(false);
   const [missingOpen, setMissingOpen] = useState(() => searchParams.get("missing") === "1");
@@ -531,9 +568,18 @@ export default function LuluCatalog() {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? "Loading clothing…" : countLabel(data)}{data?.refreshing && " · Updating availability…"}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>Refresh catalog</button></div>
     {error && <div role="alert" className="rounded-2xl bg-white border border-line p-6 text-red-700">{error}<button className="ml-4 underline" onClick={() => setRetry(v => v + 1)}>Try again</button></div>}
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} addToListing={addToListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
     {!loading && !error && !products.length && <p className="rounded-3xl bg-white border border-line p-8 text-ink-soft">{onlySaved ? "No saved styles match these filters. Save a style or clear your filters." : "No styles match these filters. Try another size or occasion."}</p>}
     {data?.pages > 1 && <nav aria-label="Catalog pages" className="flex justify-center items-center gap-5 my-8"><button disabled={page <= 1 || loading} onClick={() => { setPage(p => p - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Previous</button><span className="text-sm text-ink">Page {page} of {data.pages}</span><button disabled={page >= data.pages || loading} onClick={() => { setPage(p => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Next</button></nav>}
+    {copyTray.length > 0 && <div className="fixed bottom-5 left-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2" data-testid="listing-copy-tray">
+      {!copyTrayOpen ? <button type="button" onClick={() => setCopyTrayOpen(true)} data-testid="open-listing-copy-tray" className="mx-auto flex min-h-12 items-center gap-2 rounded-full bg-ink px-5 text-sm font-black text-white shadow-lift">Listing tray · {copyTray.length} copied</button> : (
+        <section className="rounded-3xl border border-line bg-white p-4 shadow-lift" aria-label="Listing copy tray">
+          <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-brand">Listing copy tray</p><p className="text-sm font-bold text-ink">{copyTray.length} item{copyTray.length === 1 ? "" : "s"} ready to paste</p></div><button type="button" onClick={() => setCopyTrayOpen(false)} aria-label="Close listing tray" className="h-9 w-9 rounded-full border border-line"><X size={15} className="mx-auto" /></button></div>
+          <ul className="mt-3 max-h-40 space-y-2 overflow-y-auto">{copyTray.map((entry) => <li key={entry.key} className="flex items-center gap-2 rounded-2xl bg-cream/60 p-2 text-xs" data-testid={`copy-tray-item-${entry.key}`}><img src={entry.product.image_url} alt="" className="h-10 w-9 rounded-lg bg-white object-contain" /><span className="min-w-0 flex-1 truncate font-semibold text-ink">{entry.product.title} · {entry.variant.size}</span><button type="button" onClick={() => setCopyTray((items) => items.filter((x) => x.key !== entry.key))} aria-label={`Remove ${entry.product.title}`} className="h-7 w-7 rounded-full border border-line bg-white"><X size={12} className="mx-auto" /></button></li>)}</ul>
+          <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => { setCopyTray([]); setCopyTrayOpen(false); }} data-testid="clear-listing-copy-tray" className="min-h-10 rounded-full border border-line text-xs font-bold text-ink-soft">Clear</button><button type="button" onClick={pasteCopyTray} data-testid="paste-listing-copy-tray" className="min-h-10 rounded-full bg-brand text-xs font-black text-white">Done — paste into draft</button></div>
+          <p className="mt-2 text-[11px] text-ink-soft">Paste goes into your current styling-studio draft. Nothing publishes automatically.</p>
+        </section>)}
+    </div>}
     {coordinationOpen && coordinationColorsReady && <ColorCoordinationModal mainColor={selectedColorValues[0].color} accentColor={selectedColorValues[1].color} preferredSizes={sizeList(filters.size)} department={filters.department} onClose={() => setCoordinationOpen(false)} onAdd={addGeneratedCoordination} />}
     <p className="text-xs text-ink-soft mt-6">Checkout, payment, shipping and returns stay with the merchant. Parents choose the final size. Product images are shown without child models so each garment can be judged honestly. <Link className="underline" to="/affiliate-disclosure">Affiliate disclosure</Link></p>
   </div>;
