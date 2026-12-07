@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/main/siblingo-transfer/perfcache.py -o /tmp/pc.py
+curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/daf9df4e6832768ce246e62d26ae371d4296ee08/siblingo-transfer/perfcache.py -o /tmp/pc.py
 python3 /tmp/pc.py
 python3 -m py_compile backend/server.py
 git add backend/server.py
