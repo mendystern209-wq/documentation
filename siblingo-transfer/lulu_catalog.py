@@ -552,6 +552,10 @@ async def look_quote(data: LookQuoteInput):
     items = []
     for i in data.items:
         result = live[i.handle]
+        if i.handle not in SHOPPABLE:
+            items.append({"handle": i.handle, "variant_id": i.variant_id, "available": None,
+                          "price_cents": None, "error": merchant_limitation(PUBLIC.get(i.handle, {}))})
+            continue
         v = next((v for v in result["variants"] if v["id"] == i.variant_id), None) if isinstance(result, dict) else None
         if not v:
             items.append({"handle": i.handle, "variant_id": i.variant_id, "available": None,
@@ -568,6 +572,8 @@ async def look_quote(data: LookQuoteInput):
 
 
 async def create_referral_cart(data, referral_id, test=False):
+    if data.handle not in SHOPPABLE:
+        raise HTTPException(422, merchant_limitation(PUBLIC.get(data.handle, {})))
     live = await refresh_one(data.handle, force=True)
     variant = next((v for v in live["variants"] if v["id"] == data.variant_id), None)
     if not variant or not variant["available"]:
