@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/REPLACEHASH/siblingo-transfer/itemcolormerchantpriority.py -o /tmp/icmp.py
+curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/063a761b9a16c72aedd70cdfbd1b88bbfe343914/siblingo-transfer/itemcolormerchantpriority.py -o /tmp/icmp.py
 python3 /tmp/icmp.py
 python3 -m py_compile backend/item_search.py
 git add backend/item_search.py
