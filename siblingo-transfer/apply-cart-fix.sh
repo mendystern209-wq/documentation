@@ -1,6 +1,6 @@
 set -e
 cd /app
-curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/HASHHERE/siblingo-transfer/LuluCatalog.jsx -o frontend/src/pages/LuluCatalog.jsx
+curl -LfsS https://raw.githubusercontent.com/mendystern209-wq/documentation/be7c5f657a610a0b6b674eb09880520cd3c3691c/siblingo-transfer/LuluCatalog.jsx -o frontend/src/pages/LuluCatalog.jsx
 cd frontend
 yarn build >/tmp/cartfixbuild.log 2>&1 || { tail -80 /tmp/cartfixbuild.log; exit 1; }
 cd /app
