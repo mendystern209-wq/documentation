@@ -79,12 +79,7 @@ function SizingStatus({ status, id, signedIn, familyReady }) {
   );
 }
 
-export const countsLine = (deal) => {
-  const selected = (deal.per_child_coverage || []).filter((x) => x.qualified);
-  if (selected.length) {
-    const distinct = new Set(selected.map((x) => x.product_id || x.product)).size;
-    return `${selected.length} exact piece${selected.length === 1 ? "" : "s"} for ${selected.length} selected child${selected.length === 1 ? "" : "ren"} · ${distinct} distinct product${distinct === 1 ? "" : "s"}`;
-  }
+export const collectionCountsLine = (deal) => {
   const pieces = deal.placement_count != null ? deal.placement_count : (deal.items || []).length;
   const members = deal.family_member_count || 0;
   const parents = deal.distinct_parent_count || 0;
@@ -94,6 +89,15 @@ export const countsLine = (deal) => {
   const b = extras ? ` + ${extras} optional extra${extras === 1 ? "" : "s"}` : "";
   const c = parents ? ` · ${parents} distinct product${parents === 1 ? "" : "s"}` : "";
   return a + b + c;
+};
+
+export const countsLine = (deal) => {
+  const selected = (deal.per_child_coverage || []).filter((x) => x.qualified);
+  if (selected.length) {
+    const distinct = new Set(selected.map((x) => x.product_id || x.product)).size;
+    return `${selected.length} exact piece${selected.length === 1 ? "" : "s"} for ${selected.length} selected child${selected.length === 1 ? "" : "ren"} · ${distinct} distinct product${distinct === 1 ? "" : "s"}`;
+  }
+  return collectionCountsLine(deal);
 };
 export const totalLabel = (deal) => (deal.coverage_total_price != null || deal.budget_summary?.selected_total != null ? "Your selected family total" : "Collection total");
 

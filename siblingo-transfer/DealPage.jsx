@@ -12,7 +12,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLovedDeals } from "../context/LovedDealsContext";
 import ShareButton from "../components/ShareButton";
 import { ImageStage } from "../components/ImageStage";
-import { countsLine, Collage, optimizedImage } from "../components/DealCard";
+import { collectionCountsLine, countsLine, Collage, optimizedImage } from "../components/DealCard";
 import { useDialogA11y } from "../lib/useDialogA11y";
 export default function DealPage() {
   const { id } = useParams();
@@ -262,7 +262,7 @@ export default function DealPage() {
           )}
           {isColl && items.length > 0 && (
             <div className="mt-6" data-testid="collection-pieces">
-              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">In this collection · {countsLine(detailDeal)}</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">In this collection · {collectionCountsLine(detailDeal)}</p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {items.map((it) => (
                   <div key={it.id} data-testid={`collection-piece-${it.id}`} className="rounded-2xl border border-line overflow-hidden bg-white">
