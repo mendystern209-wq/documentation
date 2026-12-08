@@ -58,7 +58,9 @@ token = r.json().get("token")
 s.headers.update({"Authorization": "Bearer " + token})
 prefix = "/api/admin/casual/ingest" if KIND == "casual" else "/api/admin/lulu/ingest"
 before = s.get(BASE + prefix + "/status", timeout=30)
-print(json.dumps({"stage": "before", "status": before.status_code, "body": before.text[:500]}))
+print(json.dumps({"stage": "status", "status": before.status_code, "body": before.text[:1600]}))
+if len(sys.argv) > 3 and sys.argv[3] == "status":
+    raise SystemExit(0 if before.ok else 5)
 run = s.post(BASE + prefix + "/run", timeout=30)
 print(json.dumps({"stage": "run", "status": run.status_code, "body": run.text[:500]}))
 raise SystemExit(0 if run.ok else 4)
