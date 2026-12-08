@@ -92,9 +92,10 @@ def variants_of(p: dict) -> list:
         options = option_values(p, v)
         size = variant_size(options)
         price = str(v.get("price") or "").strip()
-        if not size or not is_size_label(size) or not price or float(price) <= 0:
+        if not size or not is_size_label(size) or not re.fullmatch(r"\d+(\.\d{1,2})?", price) or float(price) <= 0:
             continue
         color = next((o["value"] for o in options if "colo" in o["name"].lower()), "")
+        compare = str(v.get("compare_at_price") or "").strip()
         out.append({
             "id": f"gid://shopify/ProductVariant/{v['id']}",
             "sku": v.get("sku") or "",
@@ -105,7 +106,7 @@ def variants_of(p: dict) -> list:
             "currency": "USD",
             "available": bool(v.get("available")),
             "backorder": False,
-            **({"compare_at": str(v["compare_at_price"])} if v.get("compare_at_price") and float(v["compare_at_price"]) > float(price) else {}),
+            **({"compare_at": compare} if re.fullmatch(r"\d+(\.\d{1,2})?", compare) and float(compare) > float(price) else {}),
         })
     return out
 
