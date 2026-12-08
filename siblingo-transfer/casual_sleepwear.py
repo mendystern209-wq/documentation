@@ -26,7 +26,7 @@ NS = uuid.UUID("3e46ad11-3ef8-4a2c-9a29-fd1d2316f4c6")
 
 CODE = re.compile(r"\b(?:(S|F))?([PL])(\d)(\d)(\d{2})\b", re.I)
 TITLE_SPLIT = re.compile(r"\s+-\s+")
-FORM_BY_DIGIT = {"3": "tunic", "5": "nightgown", "6": "pajamas", "7": "stretchy"}
+CORE_FORM_BY_DIGIT = {"3": "tunic", "5": "nightgown", "6": "pajamas", "7": "stretchy"}
 GENDER_BY_DIGIT = {"1": "boy", "2": "girl", "3": "unisex"}
 SEASON_BY_LETTER = {"S": "spring", "F": "fall"}
 CATEGORY_BY_LETTER = {"P": "pajamas/sleepwear", "L": "layette"}
@@ -37,7 +37,7 @@ except Exception:
 
 FORM_WORDS = {
     "pj", "pjs", "pajama", "pajamas", "ng", "n.g", "n.g.", "nightgown", "night", "gown",
-    "stretchy", "stretchie", "tunic", "set", "sets", "2pc", "2", "pc",
+    "stretchy", "stretchie", "tunic", "hoodie", "robe", "morning", "set", "sets", "2pc", "2", "pc",
 }
 
 
@@ -80,16 +80,26 @@ def parse_product(p):
     if not match:
         return None
     season_letter, category_letter, gender_digit, form_digit, series = [(x or "").upper() for x in match.groups()]
-    form = FORM_BY_DIGIT.get(form_digit)
+    form = CORE_FORM_BY_DIGIT.get(form_digit)
+    optional = False
+    before_code = title[:match.start()].strip()
+    title_before = before_code.casefold()
+    if not form:
+        # Casual did not separately define digits 1/4, but did say to read the title. Use those
+        # forms only when the explicit merchant title proves them, and keep them optional extras.
+        if form_digit == "1" and re.search(r"\bhoodie\b", title_before):
+            form, optional = "hoodie", True
+        elif form_digit == "4" and re.search(r"\b(?:robe|m\s*\.\s*r\s*\.?)\b", title_before):
+            form, optional = "robe", True
     gender = GENDER_BY_DIGIT.get(gender_digit, "unisex")
     if not form:
         return None
-    before_code = title[:match.start()].strip()
     parts = TITLE_SPLIT.split(before_code, 1)
     colour = parts[1].strip().lower() if len(parts) > 1 else ""
     base = parts[0]
     base = re.sub(r"\bn\s*\.\s*g\s*\.?\b", " nightgown ", base, flags=re.I)
     base = re.sub(r"\bp\s*\.\s*j\s*\.?\b", " pajamas ", base, flags=re.I)
+    base = re.sub(r"\bm\s*\.\s*r\s*\.?\b", " robe ", base, flags=re.I)
     words = _tokens(base)
     while words and words[-1] in FORM_WORDS:
         words.pop()
@@ -106,6 +116,7 @@ def parse_product(p):
         "form_digit": form_digit,
         "series": series,
         "form": form,
+        "optional": optional,
         "gender": gender,
         "story": story,
         "colour": re.sub(r"\s+", " ", colour).strip(),
@@ -174,13 +185,14 @@ def candidates(public):
     out = []
     for (season_key, series, colour), raw_rows in sorted(groups.items()):
         rows = _dedupe_rows(raw_rows)
-        if len(rows) < 2:
+        core_rows = [(p, x) for p, x in rows if not x.get("optional")]
+        if len(core_rows) < 2:
             continue
-        forms = {x["form"] for _, x in rows}
-        genders = {x["gender"] for _, x in rows}
+        forms = {x["form"] for _, x in core_rows}
+        genders = {x["gender"] for _, x in core_rows}
         month_size = lambda value: bool(re.fullmatch(r"\d{1,2}M", str(value or "").strip().upper()))
-        babyish = any(parsed["category_letter"] == "L" or any(month_size(v.get("size")) for v in (p.get("variants") or [])) for p, parsed in rows)
-        kidish = any(any(not month_size(v.get("size")) for v in (p.get("variants") or [])) for p, parsed in rows)
+        babyish = any(parsed["category_letter"] == "L" or any(month_size(v.get("size")) for v in (p.get("variants") or [])) for p, parsed in core_rows)
+        kidish = any(any(not month_size(v.get("size")) for v in (p.get("variants") or [])) for p, parsed in core_rows)
         if len(forms) < 2 and len(genders) < 2 and not (babyish and kidish):
             continue
         story = max((x["story"] for _, x in rows), key=lambda s: (len(s), s))
@@ -190,7 +202,7 @@ def candidates(public):
         for p, x in rows:
             variants, sizes, stock, prices = _sizes_and_stock(p)
             details.append({
-                "handle": p["handle"], "code": x["code"], "form": x["form"], "gender": x["gender"], "series": x["series"],
+                "handle": p["handle"], "code": x["code"], "form": x["form"], "optional": bool(x.get("optional")), "gender": x["gender"], "series": x["series"],
                 "colour": x["colour"], "season": x.get("season") or "", "merchant_category": x.get("merchant_category") or "",
                 "sizes": sizes, "available_sizes": sorted([s for s, ok in stock.items() if ok]),
                 "merchant_structure_evidence": "Casual confirmed 2026-12-08: final digits are print; same print is meant to coordinate; first digit gender; second digit garment type.",
@@ -202,6 +214,7 @@ def candidates(public):
             "The merchant confirmed these shared print numbers are meant to coordinate.",
             f"One merchant colourway across the set: {label_colour}.",
             "Boys, girls, baby and different sleepwear forms can coordinate without claiming they are exactly identical pieces.",
+            "Hoodies and robes, when present, are optional extras and never required for main sleepwear coverage.",
         ]}
         out.append({
             "key": key, "name": f"{label_story} — {label_colour} sleepwear family", "match_type": "coordinating",
@@ -225,6 +238,8 @@ def product_doc(p, parsed, group_key):
         sleepwear_form = "two_piece_pajamas"
     else:
         sleepwear_form = ""
+    optional = bool(parsed.get("optional"))
+    category = "outerwear" if parsed["form"] == "hoodie" else ("robes" if parsed["form"] == "robe" else "pajamas")
     doc = {
         "id": f"casual-sleepwear-{p['handle']}", "ext_id": p["handle"], "source": SOURCE,
         "name": p.get("title"), "retailer_title": p.get("title"), "retailer_handle": p.get("handle"), "brand": BRAND, "retailer": BRAND, "merchant": BRAND,
@@ -235,8 +250,8 @@ def product_doc(p, parsed, group_key):
         "photo_status": p.get("photo_status") or "", "ingest_reason": p.get("ingest_reason") or "", "merchant_season": p.get("season") or "",
         "color": display_colour(colour), "colors": [display_colour(colour)], "colour_raw": colour, "colour_source": "merchant_title_suffix",
         "stock_verified": bool(p.get("stock_verified", True)), "stock_checked_at": p.get("checked_at"), "image_provenance": "retailer_product_page", "image_rights_basis": "retailer_product_page",
-        "trusted_store": True, "gender": parsed["gender"], "department": department, "category": "pajamas", "clothing_type": "pajamas",
-        "listing_class": "main_outfit", "style_group": group_key, "occasions": ["pajamas"], "occasion": "pajamas",
+        "trusted_store": True, "gender": parsed["gender"], "department": department, "category": category, "clothing_type": category,
+        "optional": optional, "listing_class": "finishing_piece" if optional else "main_outfit", "style_group": group_key, "occasions": ["pajamas"], "occasion": "pajamas",
         "seasons": explicit_seasons(p, parsed), "sizes": sizes, "stock_by_size": stock,
         "price": min(prices) if prices else None, "currency": "USD", "availability": "in_stock" if any(stock.values()) else "out_of_stock",
         "image": p.get("image_url"), "image_status": "verified_skin_free", "image_approved": True, "image_source": "screened_product_only_storefront_cdn",

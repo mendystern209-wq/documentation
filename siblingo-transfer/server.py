@@ -1761,6 +1761,8 @@ def _finishing_analysis(items: list, data: "MatchInput", targets: list = None) -
 
 
 def _is_accessory(item: dict) -> bool:
+    if item.get("optional"):
+        return True  # merchant-coordinated extras never satisfy required main-outfit coverage
     cat = (item.get("category") or item.get("clothing_type") or "").strip().lower()
     return cat in _ACCESSORY_CATS
 
