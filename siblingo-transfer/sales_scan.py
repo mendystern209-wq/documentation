@@ -212,6 +212,17 @@ async def status() -> dict:
     last = await db.meta.find_one({"key": STATUS_KEY}, {"_id": 0}) or {}
     last["active_sales_total"] = await db.sales_index.count_documents({"active": True})
     last["history_rows"] = await db.price_history.count_documents({})
+    cache_rows = await db.merchant_inventory_cache.find({}, {"checked_at": 1}).to_list(5000)
+    now_dt = datetime.now(timezone.utc)
+    fresh_count = 0
+    for row in cache_rows:
+        try:
+            checked = datetime.fromisoformat(str(row.get("checked_at") or "").replace("Z", "+00:00"))
+            fresh_count += bool(checked.tzinfo and (now_dt - checked).total_seconds() <= 26 * 3600)
+        except (TypeError, ValueError):
+            pass
+    last["direct_catalog_cache"] = {"products": len(cache_rows), "fresh_within_26h": fresh_count,
+                                    "coverage": round(fresh_count / len(cache_rows), 4) if cache_rows else 0}
     last["scan_interval_hours"] = SCAN_INTERVAL_SECONDS // 3600
     last["architecture"] = "Lulu/Casual sale truth comes from direct catalog inventory refresh; this legacy product scan covers only retailers with explicit adapters and PatPat uses the Impact feed."
     return last
