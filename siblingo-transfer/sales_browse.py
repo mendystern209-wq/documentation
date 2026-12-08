@@ -97,8 +97,8 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
     if sort not in {"percent", "price", "price_desc", "name"}:
         raise HTTPException(400, "Choose a supported sort order.")
 
-    items = [i for i in items
-             if (not qf or qf in " ".join(str(x or "") for x in (i.get("title"), i.get("retailer"), i.get("category"))).casefold())
+    def passes_noncolor(i):
+        return ((not qf or qf in " ".join(str(x or "") for x in (i.get("title"), i.get("retailer"), i.get("category"))).casefold())
              and (not wanted_occasions or all(o in (i.get("occasions") or []) for o in wanted_occasions))
              and (not department or department in (i.get("departments") or []))
              and (not lane or lane in lulu_catalog.department_lanes(i))
@@ -108,18 +108,35 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
              and (not season or season == i.get("season"))
              and (not store or (i.get("retailer") or "").casefold() == store.casefold())
              and _matches_size(i, wanted_sizes)
-             and lulu_catalog._colour_match(i, wanted_colours)
              and (ceiling is None or int(round(float((i.get("sale") or {}).get("current_price") or 0) * 100)) <= ceiling)
-             and (not in_stock or bool((i.get("sale") or {}).get("sizes")))]
+             and (not in_stock or bool((i.get("sale") or {}).get("sizes"))))
 
-    if sort == "price":
-        items.sort(key=lambda i: i["sale"]["current_price"])
-    elif sort == "price_desc":
-        items.sort(key=lambda i: -i["sale"]["current_price"])
-    elif sort == "name":
-        items.sort(key=lambda i: (i.get("title") or "").casefold())
-    else:
-        items.sort(key=lambda i: -i["sale"]["discount_percent"])
+    def sort_items(source):
+        out = list(source)
+        if sort == "price":
+            out.sort(key=lambda i: i["sale"]["current_price"])
+        elif sort == "price_desc":
+            out.sort(key=lambda i: -i["sale"]["current_price"])
+        elif sort == "name":
+            out.sort(key=lambda i: (i.get("title") or "").casefold())
+        else:
+            out.sort(key=lambda i: -i["sale"]["discount_percent"])
+        return out
+
+    noncolor_items = [i for i in items if passes_noncolor(i)]
+    items = sort_items(i for i in noncolor_items if lulu_catalog._colour_match(i, wanted_colours))
+    color_split = []
+    if not items and len(wanted_colours) >= 2:
+        seen = set()
+        for role, colour in wanted_colours[:2]:
+            lane_items = []
+            for i in sort_items(i for i in noncolor_items if lulu_catalog._colour_match(i, [(role, colour)])):
+                key = (i.get("retailer"), i.get("id"))
+                if key in seen:
+                    continue
+                seen.add(key)
+                lane_items.append(i)
+            color_split.append({"role": role, "color": colour, "total": len(lane_items), "items": lane_items[:12]})
 
     total = len(items)
     start = (page - 1) * limit
@@ -132,7 +149,7 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
                         "checked": len(merchant_items),
                         "refreshing": lulu["refreshing"] if merchant != "PatPat" else False,
                         "last_refresh": max((i.get("checked_at") or "" for i in merchant_items), default=None)})
-    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets,
+    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets, "color_split": color_split,
             "sources": sources,
             "empty_reason": None if items else ("The live store price check is still running — markdowns appear as sizes are verified." if lulu["refreshing"] and lulu["checked"] < lulu["total"]
                                                 else "No verified markdowns match right now. We only list a sale when the store itself shows a lower price than its regular price on an in-stock size.")})

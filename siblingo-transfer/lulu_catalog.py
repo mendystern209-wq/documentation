@@ -640,7 +640,8 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     saved_handles = set(saved.split(",")) if saved else None
     qf = q.casefold()
     wanted_colours = _parse_colour_filters(colors)
-    rows = [p for p in rows if (saved_handles is None or p["handle"] in saved_handles)
+    def passes_noncolor(p):
+        return ((saved_handles is None or p["handle"] in saved_handles)
             and (not qf or qf in (p["title"] + " " + p["handle"]).casefold())
             and (not occasion or all(o in p["occasions"] for o in occasion.split(",") if o)) and (not department or department in p["departments"])
             and (not store or p["retailer"].casefold() == store.casefold())
@@ -648,38 +649,52 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
             and (not section_world or section_world == (p.get("section_world") or "Clothing"))
             and (not subcategory or subcategory.casefold() == (p.get("subtype") or "other").casefold())
             and (not category or category == p["category"]) and (not season or season == p.get("season"))
-            and _colour_match(p, wanted_colours)
-            and (not in_stock or p["in_stock"])]
+            and (not in_stock or p["in_stock"]))
+    noncolor_rows = [p for p in rows if passes_noncolor(p)]
+    rows = [p for p in noncolor_rows if _colour_match(p, wanted_colours)]
     try:
         ceiling = money_cents(max_price) if max_price else None
     except (ValueError, ArithmeticError):
         raise HTTPException(400, "Enter a valid maximum price with up to two decimal places.")
     if sort not in {"featured", "price_asc", "price_desc", "name"}:
         raise HTTPException(400, "Choose a supported sort order.")
-    matched = []  # (matching_price, matching_sizes, row) — memoized rows are never mutated
-    for p in rows:
-        candidates = [v for v in p["variants"] if
-                      (not wanted or any(merchant_sizes.matches(w, size_filter_key(v["size"])) for w in wanted)) and
-                      (not in_stock or v["available"] is True) and
-                      (ceiling is None or money_cents(v["price"]) <= ceiling)]
-        if candidates:
-            matched.append((min(money_cents(v["price"]) for v in candidates) / 100, [v["size"] for v in candidates] if wanted else [], p))
-        elif not p["variants"] and not wanted and not in_stock and ceiling is None:
-            matched.append((None, [], p))  # incomplete browsing entry: visible, never presented as an exact-size or in-stock match
-    if sort == "featured":
-        if wanted_colours:
-            matched.sort(key=lambda m: (not m[2].get("shopping_ready"), _colour_rank(m, wanted_colours), m[2]["title"].casefold(), m[2]["handle"]))
-        else:
-            matched.sort(key=lambda m: (not m[2].get("shopping_ready"), m[2]["title"].casefold(), m[2]["handle"]))
-    if sort.startswith("price_"):
-        matched.sort(key=lambda m: (m[0] is None, m[0] if m[0] is not None else 0, m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
-    elif sort == "name":
-        matched.sort(key=lambda m: (m[2]["title"].casefold(), m[2]["handle"]))
+    def build_matched(source_rows, colour_wanted=None):
+        out = []  # (matching_price, matching_sizes, row) — memoized rows are never mutated
+        for p in source_rows:
+            candidates = [v for v in p["variants"] if
+                          (not wanted or any(merchant_sizes.matches(w, size_filter_key(v["size"])) for w in wanted)) and
+                          (not in_stock or v["available"] is True) and
+                          (ceiling is None or money_cents(v["price"]) <= ceiling)]
+            if candidates:
+                out.append((min(money_cents(v["price"]) for v in candidates) / 100, [v["size"] for v in candidates] if wanted else [], p))
+            elif not p["variants"] and not wanted and not in_stock and ceiling is None:
+                out.append((None, [], p))  # incomplete browsing entry: visible, never presented as an exact-size or in-stock match
+        if sort == "featured":
+            if colour_wanted:
+                out.sort(key=lambda m: (not m[2].get("shopping_ready"), _colour_rank(m, colour_wanted), m[2]["title"].casefold(), m[2]["handle"]))
+            else:
+                out.sort(key=lambda m: (not m[2].get("shopping_ready"), m[2]["title"].casefold(), m[2]["handle"]))
+        if sort.startswith("price_"):
+            out.sort(key=lambda m: (m[0] is None, m[0] if m[0] is not None else 0, m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
+        elif sort == "name":
+            out.sort(key=lambda m: (m[2]["title"].casefold(), m[2]["handle"]))
+        return out
+
+    matched = build_matched(rows, wanted_colours)
+    color_split = []
+    if not matched and len(wanted_colours) >= 2:
+        seen_handles = set()
+        for role, colour in wanted_colours[:2]:
+            one_rows = [p for p in noncolor_rows if _colour_match(p, [(role, colour)]) and p["handle"] not in seen_handles]
+            one_matched = build_matched(one_rows, [(role, colour)])
+            seen_handles.update(p["handle"] for _, _, p in one_matched)
+            color_split.append({"role": role, "color": colour, "total": len(one_matched),
+                                "products": [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in one_matched[:12]]})
     start = (page - 1) * limit
     products = [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in matched[start:start + limit]]
     body = {"products": products, "total": len(matched), "catalog_total": len(PUBLIC), "listed_total": len(PUBLIC) - len(removed), "removed_at_store": len(removed),
             "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE), "incomplete_total": len(PUBLIC) - len(SHOPPABLE),
-            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets,
+            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split,
             "tracking_enabled": await tracking_enabled_cached(), "refreshing": _refreshing,
             "last_refresh": _last_run, "refresh_failures": _last_errors}
     return JSONResponse(jsonable_encoder(body), headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20", "Vary": "Accept-Encoding"})

@@ -128,6 +128,18 @@ function SizePicker({ options, value, onChange }) {
   </fieldset>;
 }
 
+function SaleCard({ it }) {
+  return <li className="rounded-2xl border border-line bg-white p-3 flex flex-col min-w-0" data-testid={`sale-card-${it.id}`}>
+    {it.image_url && <img src={it.image_url} alt={it.title} loading="lazy" className="h-44 w-full object-contain rounded-xl bg-[#fafafa]" />}
+    <p className="mt-2 text-xs text-ink-soft truncate">{it.retailer}{it.category ? ` · ${it.category}` : ""}</p>
+    <p className="font-bold text-ink text-sm leading-snug" data-testid={`sale-title-${it.id}`}>{it.title}</p>
+    <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{money(it.sale.current_price)}</b> <s className="text-ink-soft">{money(it.sale.original_price)}</s> <span className="ml-1 rounded-full bg-brand text-white px-2 py-0.5 text-xs font-bold">−{it.sale.discount_percent}%</span></p>
+    {it.sale.sizes?.length > 0 && <p className="text-xs text-ink-soft" data-testid={`sale-sizes-${it.id}`}>Sale sizes in stock: {it.sale.sizes.join(", ")}</p>}
+    <p className="text-[11px] text-ink-soft mt-1">Verified {when(it.checked_at)} · {it.sale.verified === "store_live_check" ? "store price check" : "official partner catalog"}</p>
+    <a href={it.url} target="_blank" rel="noopener noreferrer sponsored nofollow" className="mt-auto pt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand underline" data-testid={`sale-open-${it.id}`}>Open at {it.retailer} <ExternalLink size={14} aria-hidden="true" /></a>
+  </li>;
+}
+
 const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "" };
 
 export default function BrowseSales() {
@@ -188,19 +200,19 @@ export default function BrowseSales() {
             {d.sources.map((s) => <li key={s.merchant} className="rounded-full border border-line bg-white px-3 py-1" data-testid={`browse-sales-source-${s.merchant.replace(/\W+/g, "-").toLowerCase()}`}><b className="text-ink">{s.merchant}</b> · {s.method}{s.total != null ? ` · ${s.checked}/${s.total} styles checked` : ` · ${s.checked} on sale`}{s.refreshing ? " · check running" : ""} · last {when(s.last_refresh)}</li>)}
           </ul>
           <p className="mt-4 text-sm font-semibold text-ink-soft" data-testid="browse-sales-count">{Number(d.count).toLocaleString()} verified {d.count === 1 ? "sale" : "sales"}{d.pages > 1 ? ` · page ${d.page} of ${d.pages}` : ""}</p>
-          {d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
+          {d.count === 0 && d.color_split?.length >= 2 && d.color_split.some((lane) => lane.total > 0) ? (
+            <section className="mt-4 rounded-3xl border border-line bg-white p-3 sm:p-4" data-testid="browse-sales-color-split">
+              <p className="text-sm font-bold text-ink">No exact sale pieces combine those colors under the current filters. Showing each color separately so you can compare them side by side.</p>
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                {d.color_split.map((lane) => { const label = lane.color?.startsWith("#") ? describeShade(lane.color) : lane.color; return <section key={`${lane.role}-${lane.color}`} className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid={`browse-sales-color-split-${String(lane.color).replace(/[^a-z0-9]+/gi, "-")}`}>
+                  <div className="flex items-center justify-between gap-2 px-1 pb-2"><h2 className="font-heading text-lg font-black capitalize text-ink">{label} sale pieces</h2><span className="text-xs font-bold text-ink-soft">{lane.total} sale{lane.total === 1 ? "" : "s"}</span></div>
+                  {lane.items.length ? <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{lane.items.map((it) => <SaleCard key={`${lane.color}-${it.retailer}-${it.id}`} it={it} />)}</ul> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft">No {label} sale pieces match the other filters.</p>}
+                </section>; })}
+              </div>
+            </section>
+          ) : d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
           <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
-            {d.items.map((it) => (
-              <li key={`${it.retailer}-${it.id}`} className="rounded-2xl border border-line bg-white p-3 flex flex-col min-w-0" data-testid={`sale-card-${it.id}`}>
-                {it.image_url && <img src={it.image_url} alt={it.title} loading="lazy" className="h-44 w-full object-contain rounded-xl bg-[#fafafa]" />}
-                <p className="mt-2 text-xs text-ink-soft truncate">{it.retailer}{it.category ? ` · ${it.category}` : ""}</p>
-                <p className="font-bold text-ink text-sm leading-snug" data-testid={`sale-title-${it.id}`}>{it.title}</p>
-                <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{money(it.sale.current_price)}</b> <s className="text-ink-soft">{money(it.sale.original_price)}</s> <span className="ml-1 rounded-full bg-brand text-white px-2 py-0.5 text-xs font-bold">−{it.sale.discount_percent}%</span></p>
-                {it.sale.sizes?.length > 0 && <p className="text-xs text-ink-soft" data-testid={`sale-sizes-${it.id}`}>Sale sizes in stock: {it.sale.sizes.join(", ")}</p>}
-                <p className="text-[11px] text-ink-soft mt-1">Verified {when(it.checked_at)} · {it.sale.verified === "store_live_check" ? "store price check" : "official partner catalog"}</p>
-                <a href={it.url} target="_blank" rel="noopener noreferrer sponsored nofollow" className="mt-auto pt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand underline" data-testid={`sale-open-${it.id}`}>Open at {it.retailer} <ExternalLink size={14} aria-hidden="true" /></a>
-              </li>
-            ))}
+            {d.items.map((it) => <SaleCard key={`${it.retailer}-${it.id}`} it={it} />)}
           </ul>
           {d.pages > 1 && (
             <nav className="mt-6 flex items-center justify-center gap-3" aria-label="Sale pages" data-testid="browse-sales-pagination">
