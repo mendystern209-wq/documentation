@@ -15,7 +15,7 @@ def compact_key(value) -> str:
     raw = str(value or "").strip().lower()
     # Some merchants redundantly store the option name inside the option value (“Size 3”).
     # The numeral/word after that marker is still the exact printed size component; stripping only the marker is not conversion.
-    raw = re.sub(r"^sizes?\s+", "", raw)
+    raw = re.sub(r"^sizes?\s*[:.]?\s+", "", raw)
     key = re.sub(r"\s+", "", raw)
     return re.sub(r"^sizes?(?=\d)", "", key)
 
