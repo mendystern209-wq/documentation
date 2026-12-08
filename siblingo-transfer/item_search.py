@@ -112,7 +112,7 @@ def search_tokens(text):
 
 
 GARMENT_INTENTS = {
-    "dress": {"dress"},
+    "dress": {"dress", "jumper"},
     "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
     "pants": {"pant", "trouser", "legging"},
     "skirt": {"skirt"},
@@ -122,18 +122,19 @@ GARMENT_INTENTS = {
     "cardigan": {"cardigan"},
     "leggings": {"legging"},
     "jumper": {"jumper"},
+    "robe": {"robe"},
 }
 
 
 def garment_constraint(query_tokens):
     """Structured garment-type constraint for plain garment searches; descriptions alone never satisfy it."""
-    for specific in ("leggings", "nightgown", "cardigan"):
+    for specific in ("leggings", "nightgown", "cardigan", "jumper", "robe"):
         terms = GARMENT_INTENTS[specific]
         if query_tokens & terms:
             return terms
     matches = []
     for canonical, terms in GARMENT_INTENTS.items():
-        if canonical in ("leggings", "nightgown", "cardigan"):
+        if canonical in ("leggings", "nightgown", "cardigan", "jumper", "robe"):
             continue
         if query_tokens & terms:
             matches.append(terms)
