@@ -817,24 +817,35 @@ async def refresh_all():
     daily sync must not fan out into more than a thousand individual GraphQL calls."""
     global _refreshing, _last_run, _last_errors
     if _refreshing:
-        return
+        return {"skipped": True, "merchant_failures": 0}
     _refreshing = True
     try:
         import lulu_ingest
-        store = await lulu_ingest.fetch_store()
+        store = []
+        lulu_failed = False
+        try:
+            store = await lulu_ingest.fetch_store()
+        except Exception:  # noqa: BLE001
+            lulu_failed = True
+            LOG.exception("Lulu bulk storefront fetch failed; keeping the previous inventory cache")
         by_handle = {p.get("handle"): p for p in store if p.get("handle")}
         casual_store = []
         casual_by_handle = {}
+        casual_ingest = None
+        casual_failed = False
         try:
             import casual_ingest
             casual_store = await casual_ingest.fetch_store()
             casual_by_handle = {casual_ingest.public_handle(p.get("handle")): p for p in casual_store if p.get("handle")}
         except Exception:  # noqa: BLE001
-            LOG.exception("Casual bulk storefront fetch failed")
+            casual_failed = True
+            LOG.exception("Casual bulk storefront fetch failed; keeping the previous inventory cache")
         checked_at = now().isoformat()
-        errors = 0
+        errors = int(lulu_failed) + int(casual_failed)
         for handle, record in PUBLIC.items():
             is_casual = merchant_name(record) == "The Casual Place"
+            if (is_casual and casual_failed) or (not is_casual and lulu_failed):
+                continue
             raw = (casual_by_handle if is_casual else by_handle).get(handle)
             if not raw:
                 _cache[handle] = {"handle": handle, "checked_at": checked_at, "variants": [], "removed": True}
@@ -865,12 +876,33 @@ async def refresh_all():
         _last_errors = errors
         _last_run = now().isoformat()
         LOG.info("Bulk refresh complete: products=%s lulu_storefront=%s casual_storefront=%s failures=%s", len(PUBLIC), len(store), len(casual_store), errors)
+        return {"merchant_failures": int(lulu_failed) + int(casual_failed), "lulu_storefront": len(store), "casual_storefront": len(casual_store), "errors": errors}
     finally:
         _refreshing = False
 
 
+async def refresh_all_with_retry():
+    for attempt in range(3):
+        try:
+            outcome = await refresh_all()
+            if not outcome or outcome.get("merchant_failures", 0) == 0:
+                return
+            LOG.warning("Bulk inventory refresh attempt %s had merchant fetch failures", attempt + 1)
+        except Exception:  # noqa: BLE001
+            LOG.exception("Bulk inventory refresh attempt %s failed", attempt + 1)
+        if attempt < 2:
+            await asyncio.sleep(120 * (attempt + 1))
+
+
+def fresh_cache_coverage():
+    if not PUBLIC:
+        return 0
+    return sum(1 for h in PUBLIC if fresh((_cache.get(h) or {}).get("checked_at"))) / len(PUBLIC)
+
+
 async def refresh_loop():
-    await refresh_all()
+    if fresh_cache_coverage() < 0.8:
+        await refresh_all_with_retry()
     while True:
         local = now().astimezone(ZoneInfo("America/New_York"))
         target = local.replace(hour=8, minute=0, second=0, microsecond=0)
@@ -887,7 +919,7 @@ async def refresh_loop():
             await casual_ingest.run(on_done=reload_catalog)
         except Exception:  # noqa: BLE001
             LOG.exception("Daily Casual Place ingestion failed")
-        await refresh_all()
+        await refresh_all_with_retry()
 
 
 async def start():
