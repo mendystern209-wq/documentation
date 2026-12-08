@@ -469,6 +469,20 @@ def verified_sales():
 
 
 
+def display_departments(values):
+    """Shopper-facing department lanes; raw merchant demographic buckets remain in merchant evidence.
+    Children/Kids are the same broad kids lane, and Layette is presented inside Baby to avoid duplicate
+    confusing filter choices while Boys/Girls/Teens stay distinct."""
+    out = []
+    for value in values or []:
+        raw = str(value or "").strip()
+        key = raw.casefold()
+        mapped = {"children": "Kids", "child": "Kids", "kids": "Kids", "layette": "Baby", "baby": "Baby"}.get(key, raw)
+        if mapped and mapped not in out:
+            out.append(mapped)
+    return out
+
+
 def apply_display_category(row, source):
     """Use a canonical garment form derived from explicit merchant title/category evidence for filtering,
     while preserving the noisy/raw merchant category separately. Owner-curated category labels win."""
@@ -502,6 +516,8 @@ def public_product(handle):
         "shopping_ready": ready, "availability_checkable": checkable,
         "unavailable_reason": reason,
         "availability_label": "Available to check" if ready else "Not available"}
+    row["merchant_departments"] = list(p.get("departments") or [])
+    row["departments"] = display_departments(row.get("departments") or [])
     for key in ("color", "colors", "color_details", "merchant_tags", "merchant_product_type", "vendor"):
         if p.get(key):
             row[key] = p[key]

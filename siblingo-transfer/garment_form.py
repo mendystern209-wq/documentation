@@ -9,9 +9,9 @@ import re
 _FINAL_FORMS = [
     ("nightgown", r"\b(?:nightgown|night gown|ng)\b", "Nightgowns"),
     ("pajama", r"\b(?:pajama|pajamas|pj|pjs)\b", "Pajamas"),
-    ("robe", r"\brobe\b", "Robes"),
+    ("robe", r"\b(?:bathrobes?|robes?)\b", "Robes"),
     ("footie", r"\b(?:footie|stretchie|stretchy)\b", "One pieces"),
-    ("overall", r"\boveralls?\b", "One pieces"),
+    ("overall", r"\boveral{1,2}s?\b", "One pieces"),
     ("romper", r"\brompers?\b", "One pieces"),
     ("dress", r"\bdress(?:es)?\b", "Dresses"),
     ("jumper", r"\bjumpers?\b", "Jumpers"),
@@ -25,13 +25,13 @@ _FINAL_FORMS = [
     ("cardigan", r"\bcardigans?\b", "Sweaters"),
     ("sweater", r"\bsweaters?\b", "Sweaters"),
     ("sweatshirt", r"\bsweat\s*shirts?\b", "Sweaters"),
-    ("hoodie", r"\bhoodies?\b", "Sweaters"),
+    ("hoodie", r"\bhood(?:ie|y)\b", "Sweaters"),
     ("polo", r"\bpolos?\b", "Tops"),
-    ("shirt", r"\b(?:shirts?|t[- ]shirts?|tees?)\b", "Tops"),
+    ("shirt", r"\b(?:shirts?|t[- ]?shirts?|tees?)\b", "Tops"),
     ("blouse", r"\bblouses?\b", "Tops"),
     ("rugby", r"\brugby\b", "Tops"),
-    ("top", r"\btops?\b", "Tops"),
-    ("set", r"\bsets?\b", "Sets"),
+    ("top", r"\b(?:tops?|mocknecks?|turtlenecks?)\b", "Tops"),
+    ("set", r"\b(?:sets?|2\s*pc\.?)\b", "Sets"),
 ]
 _ACCESSORY = re.compile(r"\b(?:socks?|tights?|headbands?|head bands?|hair bows?|bows?|hats?|beanies?|shoes?|booties?|tights?|belts?|ties?)\b", re.I)
 _SWIM = re.compile(r"\b(?:swim|swimsuit|swimwear|bathing suit)\b", re.I)
@@ -80,14 +80,14 @@ def canonical_form(title, merchant_category="", clothing_type=""):
 
 _SUBTYPE_PATTERNS = [
     ("nightgowns", r"\b(?:nightgown|night gown|ng)\b"), ("pajamas", r"\b(?:pajama|pajamas|pj|pjs)\b"),
-    ("robes", r"\brobes?\b"), ("stretchies", r"\b(?:footie|stretchie|stretchy)\b"),
+    ("robes", r"\b(?:bathrobes?|robes?)\b"), ("stretchies", r"\b(?:footie|stretchie|stretchy)\b"),
     ("overalls", r"\boveralls?\b"), ("rompers", r"\brompers?\b"), ("dresses", r"\bdress(?:es)?\b"),
     ("jumpers", r"\bjumpers?\b"), ("skirts", r"\bskirts?\b"), ("leggings", r"\bleggings?\b"),
     ("bloomers", r"\bbloomers?\b"), ("pants", r"\b(?:pants|trousers|shorts)\b"),
     ("jackets", r"\b(?:jackets?|coats?)\b"), ("blazers", r"\bblazers?\b"), ("vests", r"\bvests?\b"), ("cardigans", r"\bcardigans?\b"),
-    ("sweaters", r"\bsweaters?\b"), ("sweatshirts", r"\bsweat\s*shirts?\b"), ("hoodies", r"\bhoodies?\b"),
-    ("polos", r"\bpolos?\b"), ("t-shirts", r"\b(?:t[- ]shirts?|tees?)\b"), ("shirts", r"\bshirts?\b"),
-    ("blouses", r"\bblouses?\b"), ("rugby tops", r"\brugby\b"), ("sets", r"\b(?:2\s*pc\.?\s*)?sets?\b"),
+    ("sweaters", r"\bsweaters?\b"), ("sweatshirts", r"\bsweat\s*shirts?\b"), ("hoodies", r"\bhood(?:ie|y)\b"),
+    ("polos", r"\bpolos?\b"), ("t-shirts", r"\b(?:t[- ]?shirts?|tees?)\b"), ("shirts", r"\bshirts?\b"),
+    ("blouses", r"\bblouses?\b"), ("rugby tops", r"\brugby\b"), ("mockneck/turtleneck tops", r"\b(?:mocknecks?|turtlenecks?)\b"), ("sets", r"\b(?:sets?|2\s*pc\.?)\b"),
     ("socks", r"\bsocks?\b"), ("tights", r"\btights?\b"), ("shoes", r"\b(?:shoes?|booties?|boots?)\b"),
     ("hair accessories", r"\b(?:headbands?|head bands?|hair bows?|bows?|clips?|scrunchies?)\b"),
     ("hats", r"\b(?:hats?|beanies?|bonnets?)\b"), ("belts", r"\bbelts?\b"), ("ties", r"\bties?\b"),
