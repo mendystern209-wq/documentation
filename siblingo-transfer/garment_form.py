@@ -25,6 +25,7 @@ _FINAL_FORMS = [
     ("sweater", r"\bsweaters?\b", "Sweaters"),
     ("sweatshirt", r"\bsweat\s*shirts?\b", "Sweaters"),
     ("hoodie", r"\bhoodies?\b", "Sweaters"),
+    ("polo", r"\bpolos?\b", "Tops"),
     ("shirt", r"\b(?:shirts?|t[- ]shirts?|tees?)\b", "Tops"),
     ("blouse", r"\bblouses?\b", "Tops"),
     ("rugby", r"\brugby\b", "Tops"),
@@ -74,6 +75,44 @@ def canonical_form(title, merchant_category="", clothing_type=""):
         if key in _CATEGORY_CANONICAL:
             return _CATEGORY_CANONICAL[key]
     return "Clothing"
+
+
+_SUBTYPE_PATTERNS = [
+    ("nightgowns", r"\b(?:nightgown|night gown|ng)\b"), ("pajamas", r"\b(?:pajama|pajamas|pj|pjs)\b"),
+    ("robes", r"\brobes?\b"), ("stretchies", r"\b(?:footie|stretchie|stretchy)\b"),
+    ("overalls", r"\boveralls?\b"), ("rompers", r"\brompers?\b"), ("dresses", r"\bdress(?:es)?\b"),
+    ("jumpers", r"\bjumpers?\b"), ("skirts", r"\bskirts?\b"), ("leggings", r"\bleggings?\b"),
+    ("bloomers", r"\bbloomers?\b"), ("pants", r"\b(?:pants|trousers|shorts)\b"),
+    ("blazers", r"\bblazers?\b"), ("vests", r"\bvests?\b"), ("cardigans", r"\bcardigans?\b"),
+    ("sweaters", r"\bsweaters?\b"), ("sweatshirts", r"\bsweat\s*shirts?\b"), ("hoodies", r"\bhoodies?\b"),
+    ("polos", r"\bpolos?\b"), ("t-shirts", r"\b(?:t[- ]shirts?|tees?)\b"), ("shirts", r"\bshirts?\b"),
+    ("blouses", r"\bblouses?\b"), ("rugby tops", r"\brugby\b"), ("sets", r"\b(?:2\s*pc\.?\s*)?sets?\b"),
+    ("socks", r"\bsocks?\b"), ("tights", r"\btights?\b"), ("shoes", r"\b(?:shoes?|booties?|boots?)\b"),
+    ("hair accessories", r"\b(?:headbands?|head bands?|hair bows?|bows?|clips?|scrunchies?)\b"),
+    ("hats", r"\b(?:hats?|beanies?|bonnets?)\b"), ("belts", r"\bbelts?\b"), ("ties", r"\bties?\b"),
+]
+
+
+def garment_subtype(title):
+    """Lower-level navigation label from explicit merchant title evidence only."""
+    base = str(title or "").split(" - ")[0].casefold()
+    best = None
+    for label, pattern in _SUBTYPE_PATTERNS:
+        matches = list(re.finditer(pattern, base, re.I))
+        if matches and (best is None or matches[-1].start() > best[0]):
+            best = (matches[-1].start(), label)
+    return best[1] if best else ""
+
+
+def world_for_category(canonical):
+    """Broad second-level navigation world for a canonical garment form."""
+    return {
+        "Tops": "Tops", "Sweaters": "Sweaters & layers", "Pants": "Bottoms", "Skirts": "Bottoms",
+        "Dresses": "Dresses & one-pieces", "Jumpers": "Dresses & one-pieces", "One pieces": "Dresses & one-pieces",
+        "Sets": "Sets & outfits", "Pajamas": "Pajamas & at-home", "Nightgowns": "Pajamas & at-home",
+        "Robes": "Pajamas & at-home", "At home": "Pajamas & at-home", "Outerwear": "Outerwear & formal layers",
+        "Swimwear": "Swim", "Accessories": "Accessories",
+    }.get(canonical, "Clothing")
 
 
 def merchant_category_is_noisy(value):

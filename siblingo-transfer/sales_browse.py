@@ -12,9 +12,14 @@ EXCLUDED_MERCHANTS = {"leveret"}
 
 
 def _with_optional_product_fields(out, p):
-    for key in ("season", "occasions", "color", "colors", "color_details"):
+    import garment_form
+    for key in ("season", "occasions", "color", "colors", "color_details", "subtype", "section_world"):
         if p.get(key):
             out[key] = p[key]
+    if not out.get("subtype"):
+        out["subtype"] = garment_form.garment_subtype(out.get("title") or p.get("title") or p.get("name"))
+    if not out.get("section_world"):
+        out["section_world"] = garment_form.world_for_category(garment_form.canonical_form(out.get("title") or p.get("title") or p.get("name"), out.get("category") or p.get("category"), p.get("clothing_type") or out.get("category") or p.get("category")))
     return out
 
 
@@ -57,6 +62,7 @@ def _facets(items):
         "seasons": sorted({i.get("season") for i in items if i.get("season")}),
         "stores": sorted({i.get("retailer") for i in items if i.get("retailer")}),
         "sizes": sizes,
+        "section_tree": lulu_catalog.section_tree(items),
     }
 
 
@@ -68,12 +74,12 @@ def _matches_size(item, wanted):
 
 
 @router.get("/browse")
-async def browse(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "",
+async def browse(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "", lane: str = Query("", max_length=40), section_world: str = Query("", max_length=60), subcategory: str = Query("", max_length=60),
                  size: str = Query("", max_length=400), in_stock: bool = False, store: str = Query("", max_length=80),
                  colors: str = Query("", max_length=160), max_price: str = "", sort: str = "percent",
                  page: int = Query(1, ge=1), limit: int = Query(48, ge=1, le=96)):
     lulu = lulu_catalog.verified_sales()
-    items = [{"id": i["handle"], "url": i["canonical_url"], **i} for i in lulu["items"]]
+    items = [_with_optional_product_fields({"id": i["handle"], "url": i["canonical_url"], **i}, i) for i in lulu["items"]]
     patpat, patpat_checked = await _patpat_markdowns()
     items += patpat
     items = [i for i in items if (i.get("retailer") or "").lower() not in EXCLUDED_MERCHANTS]
@@ -88,13 +94,16 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
         ceiling = lulu_catalog.money_cents(max_price) if max_price else None
     except (ValueError, ArithmeticError):
         raise HTTPException(400, "Enter a valid maximum price with up to two decimal places.")
-    if sort not in {"percent", "price", "name"}:
+    if sort not in {"percent", "price", "price_desc", "name"}:
         raise HTTPException(400, "Choose a supported sort order.")
 
     items = [i for i in items
              if (not qf or qf in " ".join(str(x or "") for x in (i.get("title"), i.get("retailer"), i.get("category"))).casefold())
              and (not wanted_occasions or all(o in (i.get("occasions") or []) for o in wanted_occasions))
              and (not department or department in (i.get("departments") or []))
+             and (not lane or lane in lulu_catalog.department_lanes(i))
+             and (not section_world or section_world == (i.get("section_world") or "Clothing"))
+             and (not subcategory or subcategory.casefold() == (i.get("subtype") or "other").casefold())
              and (not category or category == i.get("category"))
              and (not season or season == i.get("season"))
              and (not store or (i.get("retailer") or "").casefold() == store.casefold())
@@ -105,6 +114,8 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
 
     if sort == "price":
         items.sort(key=lambda i: i["sale"]["current_price"])
+    elif sort == "price_desc":
+        items.sort(key=lambda i: -i["sale"]["current_price"])
     elif sort == "name":
         items.sort(key=lambda i: (i.get("title") or "").casefold())
     else:

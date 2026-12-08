@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Tag, ExternalLink, Search, SlidersHorizontal } from "lucide-react";
 import FindMeTabs from "../components/FindMeTabs";
 import api from "../lib/apiClient";
+import { CatalogSectionTree } from "./LuluCatalog";
 
 const money = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
@@ -127,7 +128,7 @@ function SizePicker({ options, value, onChange }) {
   </fieldset>;
 }
 
-const blank = { q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "" };
+const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "" };
 
 export default function BrowseSales() {
   const [d, setD] = useState(null);
@@ -149,7 +150,7 @@ export default function BrowseSales() {
     return () => controller.abort();
   }, [filters, page]);
 
-  const facets = d?.facets || { occasions: [], departments: [], categories: [], seasons: [], stores: [], sizes: [] };
+  const facets = d?.facets || { occasions: [], departments: [], categories: [], seasons: [], stores: [], sizes: [], section_tree: [] };
   const selectRow = [["occasion", "Occasion", facets.occasions], ["department", "Shopping for", facets.departments], ["category", "Clothing", facets.categories], ["season", "Season", facets.seasons], ["store", "Store", facets.stores]];
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 sm:py-10" data-testid="browse-sales-page">
@@ -163,11 +164,12 @@ export default function BrowseSales() {
       </div>
 
       {showFilters && <section className="mt-5 rounded-3xl border border-line bg-white p-3 sm:p-4 space-y-3" data-testid="browse-sales-filters">
+        <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
         <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
           {selectRow.map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{values?.map((v) => <option key={v} value={v}>{OCCASIONS[v] || v}</option>)}</select></label>)}
           <label className="text-xs font-semibold text-ink">Max price ($)<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={(e) => update("max_price", e.target.value)} data-testid="sale-filter-max-price" /></label>
-          <label className="text-xs font-semibold text-ink">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={(e) => update("sort", e.target.value)} data-testid="browse-sales-sort"><option value="percent">Biggest markdown</option><option value="price">Lowest price</option><option value="name">Name</option></select></label>
+          <label className="text-xs font-semibold text-ink">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={(e) => update("sort", e.target.value)} data-testid="browse-sales-sort"><option value="percent">Biggest markdown</option><option value="price">Lowest price</option><option value="price_desc">Highest price</option><option value="name">Name</option></select></label>
         </div>
         <RainbowColorPicker value={filters.colors} onChange={(v) => update("colors", v)} />
         <SizePicker options={facets.sizes || []} value={filters.size} onChange={(v) => update("size", v)} />

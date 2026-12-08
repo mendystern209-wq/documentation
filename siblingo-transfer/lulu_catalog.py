@@ -354,7 +354,7 @@ def verified_sales():
         sale = sale_summary([_display_variant(v) for v in (inv.get("variants") or [])], fresh(inv.get("checked_at")))
         if sale:
             pub = public_product(handle)
-            out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "occasions", "season", "color", "colors", "color_details")} | {"sale": sale, "checked_at": inv.get("checked_at")})
+            out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "subtype", "section_world", "occasions", "season", "color", "colors", "color_details")} | {"sale": sale, "checked_at": inv.get("checked_at")})
     return {"items": sorted(out, key=lambda x: -x["sale"]["discount_percent"]), "checked": sum(1 for h in PUBLIC if fresh((_cache.get(h) or {}).get("checked_at"))), "total": len(PUBLIC), "refreshing": _refreshing, "last_refresh": _last_run}
 
 
@@ -367,9 +367,11 @@ def apply_display_category(row, source):
     if raw:
         row.setdefault("merchant_category", raw)
     curated = (source.get("curation_sources") or {}).get("category") == "owner"
+    import garment_form
     if not curated:
-        import garment_form
         row["category"] = garment_form.canonical_form(source.get("title") or row.get("title"), raw, source.get("clothing_type") or raw)
+    row["subtype"] = garment_form.garment_subtype(source.get("title") or row.get("title"))
+    row["section_world"] = garment_form.world_for_category(row.get("category"))
     return row
 
 def public_product(handle):
@@ -568,6 +570,45 @@ def _colour_rank(row, wanted):
     return -score
 
 
+def department_lanes(p):
+    """Browsing lanes derived from merchant department evidence. A shared/unisex product may appear in more than one lane."""
+    deps = {str(d).casefold() for d in (p.get("departments") or [])}
+    lanes = []
+    if deps & {"baby", "layette"}:
+        lanes.append("Baby")
+    if "boys" in deps:
+        lanes.append("Boys")
+    if "girls" in deps:
+        lanes.append("Girls")
+    if "teens" in deps:
+        lanes.append("Teens")
+    if deps & {"kids", "children"}:
+        lanes.append("Kids / unisex")
+    return lanes
+
+
+def section_tree(rows):
+    lanes = ["Baby", "Boys", "Girls", "Teens", "Kids / unisex"]
+    worlds = ["Tops", "Sweaters & layers", "Bottoms", "Dresses & one-pieces", "Sets & outfits", "Pajamas & at-home", "Outerwear & formal layers", "Swim", "Accessories", "Clothing"]
+    tree = {lane: {world: {} for world in worlds} for lane in lanes}
+    for p in rows:
+        world = p.get("section_world") or "Clothing"
+        subtype = p.get("subtype") or "other"
+        for lane in department_lanes(p):
+            if lane in tree and world in tree[lane]:
+                tree[lane][world][subtype] = tree[lane][world].get(subtype, 0) + 1
+    out = []
+    for lane in lanes:
+        worlds_out = []
+        for world in worlds:
+            subs = sorted(({"id": k, "label": k.capitalize(), "count": v} for k, v in tree[lane][world].items()), key=lambda x: (-x["count"], x["label"]))
+            if subs:
+                worlds_out.append({"id": world, "label": world, "count": sum(x["count"] for x in subs), "children": subs})
+        if worlds_out:
+            out.append({"id": lane, "label": lane, "count": sum(x["count"] for x in worlds_out), "children": worlds_out})
+    return out
+
+
 def catalog_facets(rows):
     key = tuple(id(r) for r in rows)
     if _facet_memo["key"] != key:
@@ -576,7 +617,7 @@ def catalog_facets(rows):
                                            "categories": sorted({p["category"] for p in rows}),
                                            "seasons": sorted({p["season"] for p in rows if p.get("season")}),
                                            "stores": sorted({p["retailer"] for p in rows}),
-                                           "sizes": size_filter_options(rows)})
+                                           "sizes": size_filter_options(rows), "section_tree": section_tree(rows)})
     return _facet_memo["value"]
 
 
@@ -588,7 +629,7 @@ async def tracking_enabled_cached():
 
 
 @router.get("/catalog")
-async def catalog(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "",
+async def catalog(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "", lane: str = Query("", max_length=40), section_world: str = Query("", max_length=60), subcategory: str = Query("", max_length=60),
                   size: str = Query("", max_length=400), in_stock: bool = False, saved: str = Query("", max_length=20000), store: str = Query("", max_length=80), colors: str = Query("", max_length=160),
                   page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
     all_rows = catalog_rows()
@@ -603,6 +644,9 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
             and (not qf or qf in (p["title"] + " " + p["handle"]).casefold())
             and (not occasion or all(o in p["occasions"] for o in occasion.split(",") if o)) and (not department or department in p["departments"])
             and (not store or p["retailer"].casefold() == store.casefold())
+            and (not lane or lane in department_lanes(p))
+            and (not section_world or section_world == (p.get("section_world") or "Clothing"))
+            and (not subcategory or subcategory.casefold() == (p.get("subtype") or "other").casefold())
             and (not category or category == p["category"]) and (not season or season == p.get("season"))
             and _colour_match(p, wanted_colours)
             and (not in_stock or p["in_stock"])]
