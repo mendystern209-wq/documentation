@@ -20,14 +20,28 @@ BRAND = "The Casual Place"
 NS = uuid.UUID("7d9749bb-e711-4c79-ae14-b8f232ec63c7")
 
 DEPTS = ("Baby", "Boys", "Girls", "Kids", "Teens", "Children")
-MAIN_FORMS = {"dress", "rugby", "sweatshirt", "shirt", "blouse", "top", "sweater", "cardigan", "overall", "romper", "jumper"}
+MAIN_FORMS = {"dress", "rugby", "sweatshirt", "shirt", "blouse", "top", "sweater", "cardigan", "overall", "romper", "jumper", "blazer", "vest", "pants"}
 TAIL_NOISE = MAIN_FORMS | {
     "girls", "boys", "girl", "boy", "kids", "kid", "baby", "toddler", "toddlers", "children",
     "crew", "crewneck", "long", "sleeve", "button", "down", "pc", "piece", "set", "styles", "style", "family", "2",
 }
 CODE = re.compile(r"\b((?:F[BT]|T)\d{4,6})\b", re.I)
 TITLE_SPLIT = re.compile(r"\s+-\s+")
-MATCH_PROSE = re.compile(r"\b(?:matches?|match)\s+the\b|\bpart of the\b", re.I)
+MATCH_PROSE = re.compile(r"\b(?:matches?|match)\s+the\b|\bpart of the\b|\bmatching\s+(?:the\s+)?[a-z]", re.I)
+
+
+FORM_EVIDENCE = {
+    "dress": r"\bdress(?:es)?\b", "rugby": r"\brugby\b", "sweatshirt": r"\bsweat\s*shirt(?:s)?\b",
+    "shirt": r"\bshirt(?:s)?\b", "blouse": r"\bblouse(?:s)?\b", "top": r"\btop(?:s)?\b",
+    "sweater": r"\bsweater(?:s)?\b", "cardigan": r"\bcardigan(?:s)?\b",
+    "overall": r"\b(?:overall(?:s)?|shortall(?:s)?)\b", "romper": r"\bromper(?:s)?\b", "jumper": r"\bjumper(?:s)?\b",
+    "blazer": r"\bblazer(?:s)?\b", "vest": r"\bvest(?:s)?\b", "pants": r"\b(?:pants|trousers)\b",
+}
+
+
+def form_named_in_evidence(form, evidence_text):
+    pattern = FORM_EVIDENCE.get(form)
+    return bool(pattern and re.search(pattern, evidence_text or "", re.I))
 
 COLOUR_DISPLAY = {
     "crm": "Cream", "cream": "Cream", "denim": "Denim", "black": "Black", "green": "Green", "rust": "Rust",
@@ -128,24 +142,33 @@ def candidates(public):
         groups.setdefault(key, []).append((p, parsed))
 
     out = []
-    for (story, colour, series), rows in sorted(groups.items()):
-        forms = {x["form"] for _, x in rows}
-        products = [p for p, _ in rows]
-        evidence_rows = [p for p in products if MATCH_PROSE.search(p.get("description") or "")]
-        if len(products) < 2 or len(forms) < 2 or not evidence_rows:
+    for (story, colour, series), all_rows in sorted(groups.items()):
+        all_products = [p for p, _ in all_rows]
+        evidence_rows = [p for p in all_products if MATCH_PROSE.search(p.get("description") or "")]
+        if len(all_rows) < 2 or not evidence_rows:
             continue
         # Require the explicit matching evidence to name the same story; this blocks unrelated
         # same-suffix garments from joining merely because a generic word such as "plaid" appears.
         story_hit = any(story.split()[0] in (p.get("description") or "").casefold() for p in evidence_rows)
         if not story_hit:
             continue
+        evidence_text = " ".join((p.get("description") or "") for p in evidence_rows).casefold()
+        linked_rows = [(p, x, bool(MATCH_PROSE.search(p.get("description") or "")), form_named_in_evidence(x["form"], evidence_text))
+                       for p, x in all_rows]
+        rows = [(p, x) for p, x, own, named in linked_rows if own or named]
+        forms = {x["form"] for _, x in rows}
+        products = [p for p, _ in rows]
+        if len(products) < 2 or len(forms) < 2:
+            continue
         occasions = sorted({o for p in products for o in explicit_occasions(p.get("description"))})
         if not occasions:
             continue
         label_story = " ".join(w.upper() if len(w) <= 2 else w.title() for w in story.split())
         label_colour = display_colour(colour)
+        linked_lookup = {p["handle"]: {"own_match_prose": own, "named_in_group_evidence": named} for p, x, own, named in linked_rows}
         details = [{"handle": p["handle"], "code": x["code"], "form": x["form"], "departments": sorted(depts(p)), "colour": x["colour"],
-                    "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")), "match_text": match_sentence(p.get("description"))}
+                    "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")),
+                    "named_in_group_evidence": linked_lookup[p["handle"]]["named_in_group_evidence"], "match_text": match_sentence(p.get("description"))}
                    for p, x in rows]
         codes = ", ".join(x["code"] for _, x in rows if x["code"])
         evidence = (f"The merchant's own descriptions say these pieces match; shared story '{label_story}', colour {label_colour}, "
@@ -166,7 +189,7 @@ def product_doc(p, parsed, group_key, occasions):
     has_girls = "Girls" in ds
     gender = "boy" if has_boys and not has_girls else "girl" if has_girls and not has_boys else "unisex"
     form = parsed["form"]
-    cat = "dresses" if form in {"dress", "jumper"} else "outfit_set" if form in {"overall", "romper"} else "tops"
+    cat = "dresses" if form in {"dress", "jumper"} else "outfit_set" if form in {"overall", "romper"} else "bottoms" if form == "pants" else "outerwear" if form == "blazer" else "tops"
     variants = p.get("variants") or []
     sizes = list(dict.fromkeys(v["size"] for v in variants if v.get("size")))
     stock = {}
@@ -177,6 +200,10 @@ def product_doc(p, parsed, group_key, occasions):
     colour = parsed["colour"]
     doc = {"id": f"casual-family-{p['handle']}", "ext_id": p["handle"], "source": SOURCE, "name": p.get("title"), "brand": BRAND, "retailer": BRAND, "merchant": BRAND,
            "sku": parsed["code"] or p["handle"], "departments": sorted(ds), "variant_skus": [v.get("sku") for v in variants if v.get("sku")],
+           "description": p.get("description") or "", "merchant_tags": p.get("merchant_tags") or [], "merchant_product_type": p.get("merchant_product_type") or "",
+           "vendor": p.get("vendor") or "", "merchant_product_handle": p.get("merchant_product_handle") or "", "shopify_product_id": p.get("shopify_product_id") or "",
+           "published_at": p.get("published_at"), "store_updated_at": p.get("store_updated_at"), "chart_url": p.get("chart_url"), "chart_scope": p.get("chart_scope"),
+           "photo_status": p.get("photo_status") or "", "ingest_reason": p.get("ingest_reason") or "", "merchant_season": p.get("season") or "",
            "color": display_colour(colour), "colors": [display_colour(colour)], "colour_raw": colour, "colour_source": parsed["colour_source"],
            "stock_verified": bool(p.get("stock_verified", True)), "stock_checked_at": p.get("checked_at"), "image_provenance": "retailer_product_page", "image_rights_basis": "retailer_product_page",
            "trusted_store": True, "gender": gender, "department": "baby" if ds == {"Baby"} else "kids", "category": cat, "clothing_type": cat,
