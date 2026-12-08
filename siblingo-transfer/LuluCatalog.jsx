@@ -556,6 +556,10 @@ export default function LuluCatalog() {
         <button type="button" onClick={() => setMissingOpen((v) => !v)} aria-expanded={missingOpen} aria-controls="missing-size-panel" data-testid="catalog-missing-size-toggle" className={`inline-flex min-h-10 items-center gap-1.5 px-4 rounded-full border text-sm font-semibold transition-colors ${missingOpen ? "bg-ink text-white border-ink" : "border-line text-ink hover:bg-blush/40"}`}><Ruler size={15} /> Find a missing size</button>
       </div>
     </div>
+    <div className="mb-4 space-y-3" data-testid="listing-builder">
+      <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
+      {accessoriesOpen && <AccessoriesPanel builder={builder} setBuilder={setBuilder} onAdd={addToListing} />}
+    </div>
     {missingOpen && (
       <section id="missing-size-panel" className="mb-5 rounded-3xl border border-line bg-white p-4 md:p-5 space-y-3" data-testid="catalog-missing-size-panel" aria-label="Find a missing size">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -569,10 +573,6 @@ export default function LuluCatalog() {
         </div>
       </section>
     )}
-    <div className="mb-4 space-y-3" data-testid="listing-builder">
-      <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
-      {accessoriesOpen && <AccessoriesPanel builder={builder} setBuilder={setBuilder} onAdd={addToListing} />}
-    </div>
     <button type="button" onClick={() => setLookOpen(true)} data-testid="floating-family-cart" aria-label={`Open family cart with ${cartCount} saved listings`} className="fixed bottom-5 left-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-white shadow-lift"><ShoppingBag size={23} aria-hidden="true" />{cartCount > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-brand px-1 text-xs font-black" data-testid="family-cart-count">{cartCount}</span>}</button>
     {lookOpen && <div className="fixed inset-0 z-[110] bg-ink/40" role="dialog" aria-modal="true" aria-label="Family cart" onClick={() => setLookOpen(false)}><div className="absolute bottom-0 right-0 top-0 w-full max-w-3xl overflow-y-auto bg-cream p-3 shadow-lift md:p-5" onClick={(e) => e.stopPropagation()}><div className="mb-3 flex justify-end"><button type="button" onClick={() => setLookOpen(false)} className="min-h-10 rounded-full border border-line bg-white px-4 text-sm font-black text-ink" data-testid="close-family-cart">Close cart</button></div><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);setLookOpen(false);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></div></div>}
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}

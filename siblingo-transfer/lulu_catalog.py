@@ -287,7 +287,7 @@ def verified_sales():
         sale = sale_summary(inv.get("variants") or [], fresh(inv.get("checked_at")))
         if sale:
             pub = public_product(handle)
-            out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "occasions")} | {"sale": sale, "checked_at": inv.get("checked_at")})
+            out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "occasions", "season", "color", "colors", "color_details")} | {"sale": sale, "checked_at": inv.get("checked_at")})
     return {"items": sorted(out, key=lambda x: -x["sale"]["discount_percent"]), "checked": sum(1 for h in PUBLIC if fresh((_cache.get(h) or {}).get("checked_at"))), "total": len(PUBLIC), "refreshing": _refreshing, "last_refresh": _last_run}
 
 

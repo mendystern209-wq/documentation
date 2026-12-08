@@ -54,11 +54,11 @@ const BRAND_MODES = [
 export const occasionsOf = (c) => {
   const raw = Array.isArray(c?.occasions) && c.occasions.length ? c.occasions : String(c?.occasion || "").split(",");
   const list = raw.map((v) => String(v).trim()).filter((v) => OCCASIONS.some((o) => o.v === v));
-  return list.length ? [...new Set(list)] : ["pajamas"];
+  return list.length ? [...new Set(list)] : ["weekday"];
 };
 export const withOccasions = (list) => ({ occasions: list, occasion: list.join(",") });
 export const occasionsLabel = (list) => list.map((v) => (OCCASIONS.find((o) => o.v === v) || {}).label || v).join(" + ");
-export const DEFAULT_CRITERIA = { whom: "kids_only", occasion: "pajamas", occasions: ["pajamas"], season: "all_seasons", sleepwear_style: "", match_type: "exact_match", specific_brand: false, brands: [], brand_mode: "prefer", complete_the_look: false, finishing_pieces: [], color_relationship: false, colors: [], budget_type: "family", budget_amount: "", child_ids: [] };
+export const DEFAULT_CRITERIA = { whom: "kids_only", occasion: "weekday", occasions: ["weekday"], season: "all_seasons", sleepwear_style: "", match_type: "coordinating", specific_brand: false, brands: [], brand_mode: "prefer", complete_the_look: false, finishing_pieces: [], color_relationship: false, colors: [], budget_type: "family", budget_amount: "", child_ids: [] };
 
 export function Pill({ active, onClick, children, testid, disabled, role = "button", pressedAttr }) {
   const aria = role === "radio" || role === "switch" ? { "aria-checked": !!active } : { "aria-pressed": !!active };
@@ -164,13 +164,24 @@ function hexLerp(a, b, t) {
   const [ar, ag, ab] = parse(a), [br, bg, bb] = parse(b);
   return "#" + [ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
 }
+const NEUTRAL_STOPS = [
+  [360, "#a04a38"], [375, "#7b4a2e"], [385, "#6f4127"], [410, "#14284f"],
+  [425, "#050505"], [450, "#9a9a9a"], [475, "#f4ead7"], [499, "#ffffff"],
+];
+function neutralColorForPosition(position) {
+  if (position <= NEUTRAL_STOPS[0][0]) return NEUTRAL_STOPS[0][1];
+  for (let i = 1; i < NEUTRAL_STOPS.length; i++) {
+    const [pos, color] = NEUTRAL_STOPS[i];
+    if (position <= pos) {
+      const [prevPos, prevColor] = NEUTRAL_STOPS[i - 1];
+      return hexLerp(prevColor, color, (position - prevPos) / (pos - prevPos));
+    }
+  }
+  return NEUTRAL_STOPS[NEUTRAL_STOPS.length - 1][1];
+}
 function baseColorForPosition(position) {
   if (position < 360) return hslToHex(position, 78, 52);
-  if (position < 385) return hexLerp("#c99564", "#6f4127", (position - 360) / 24);
-  if (position < 410) return hexLerp("#6688bd", "#14284f", (position - 385) / 24);
-  if (position < 425) return hexLerp("#050505", "#343434", (position - 410) / 14);
-  if (position < 450) return hexLerp("#686868", "#c5c5c5", (position - 425) / 24);
-  return hexLerp("#d8c9a9", "#ffffff", Math.min(1, (position - 450) / 49));
+  return neutralColorForPosition(position);
 }
 function shadeFor(position, tone) {
   const base = baseColorForPosition(position);
@@ -204,34 +215,25 @@ function familyForPosition(position, tone, hex) {
   const base = describeShade(hex).replace(/^deep |^light /, "");
   return { burgundy: "red", olive: "green", gray: "grey" }[base] || base;
 }
-const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#c99564 72%,#6f4127 77%,#6688bd 77%,#14284f 82%,#050505 82%,#343434 85%,#686868 85%,#c5c5c5 90%,#d8c9a9 90%,#ffffff 100%)";
-const COLOR_SHORTCUTS = [
-  { label: "Brown", position: 374, tone: 45 },
-  { label: "Navy", position: 402, tone: 35 },
-  { label: "Black", position: 414, tone: 15 },
-  { label: "Grey", position: 437, tone: 50 },
-  { label: "Cream / white", position: 474, tone: 80 },
-];
-function RainbowColorPicker({ value = [], onChange }) {
+const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#a04a38 72.1%,#7b4a2e 75.2%,#6f4127 77.2%,#14284f 82.2%,#050505 85.2%,#9a9a9a 90.2%,#f4ead7 95.2%,#ffffff 100%)";
+export function RainbowColorPicker({ value = [], onChange, maxColors = 3, helpText = null }) {
   const [hue, setHue] = useState(330);
   const [tone, setTone] = useState(62);
   const color = shadeFor(hue, tone);
   const shadeLabel = describeShade(color);
   const family = familyForPosition(hue, tone, color);
-  const add = (c = family) => { if (!value.includes(c) && value.length < 3) onChange([...value, c]); };
+  const add = (c = family) => { if (!value.includes(c) && value.length < maxColors) onChange([...value, c]); };
   const remove = (c) => onChange(value.filter((x) => x !== c));
-  const chooseShortcut = (choice) => { setHue(choice.position); setTone(choice.tone); };
   return (
     <div data-testid="rainbow-color-picker" className="space-y-3">
-      <p className="text-xs text-ink-soft">Choose up to three colors. Sets must include the color families you choose.</p>
+      <p className="text-xs text-ink-soft">{helpText || `Choose up to ${maxColors} color${maxColors === 1 ? "" : "s"}. Sets must include the color families you choose.`}</p>
       <div className="rounded-2xl border border-line p-3 bg-white space-y-2">
         <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />{shadeLabel}</span></div>
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT }} />
-        <div className="flex text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span className="w-[72%]">Rainbow</span><span className="flex-1 text-center">Brown · navy · black · grey</span><span>Cream/white</span></div>
-        <div className="flex flex-wrap gap-1.5" aria-label="Quick neutral color choices">{COLOR_SHORTCUTS.map((choice) => <button key={choice.label} type="button" onClick={() => chooseShortcut(choice)} data-testid={`color-shortcut-${choice.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} className={`min-h-8 rounded-full border px-2.5 text-[11px] font-bold ${hue >= choice.position - 12 && hue <= choice.position + 12 ? "border-brand bg-blush text-brand" : "border-line bg-white text-ink-soft"}`}>{choice.label}</button>)}</div>
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
         <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
         <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
-        <button type="button" onClick={() => add()} disabled={value.includes(family) || value.length >= 3} data-testid="color-add-rainbow" className="mt-1 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Add this color</button>
+        <button type="button" onClick={() => add()} disabled={value.includes(family) || value.length >= maxColors} data-testid="color-add-rainbow" className="mt-1 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Add this color</button>
       </div>
       <div className="flex flex-wrap gap-1.5" data-testid="selected-color-chips">
         {value.length === 0 && <span className="text-xs text-ink-muted">No color selected — all colors are included.</span>}
@@ -250,6 +252,19 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
   const openFor = (id) => (o) => setOpenId(o ? id : (openId === id ? null : openId));
   const pick = (id, patch) => { set(patch); setOpenId(null); };
   const [readyTry, setReadyTry] = useState(0);
+  const [exactCollectionsAvailable, setExactCollectionsAvailable] = useState(null);
+  useEffect(() => {
+    let active = true;
+    api.get("/collections").then(({ data }) => {
+      const arr = Array.isArray(data) ? data : (data?.collections || data?.results || []);
+      if (active) setExactCollectionsAvailable(arr.some((c) => c?.match_type === "exact_match"));
+    }).catch(() => { if (active) setExactCollectionsAvailable(false); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (exactCollectionsAvailable === false && criteria.match_type === "exact_match") set({ match_type: "coordinating" });
+  }, [exactCollectionsAvailable, criteria.match_type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const matchOptions = exactCollectionsAvailable ? MATCH : MATCH.filter((o) => o.v !== "exact_match");
   const guestKey = user ? "" : (family?.children || []).map((c) => `${c.id}:${c.type}`).join(",");
   useEffect(() => {
     if (!criteria.specific_brand) return;
@@ -339,8 +354,8 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
       </div>) }] : []),
     { id: "match", label: "Matching style", value: matchLabel, testid: "filter-match", body: (
       <div>
-        <div className="space-y-1" role="radiogroup" aria-label="Matching style">{MATCH.map((o) => <Opt key={o.v} active={criteria.match_type === o.v} onClick={() => pick("match", { match_type: o.v })} testid={`match-${o.v}`} sub={o.sub}>{o.label}</Opt>)}</div>
-        <More id="match-more">Exact Match finds one identical-looking outfit for every child. Coordinating finds different outfits designed to go together in color and style. Both always cover every selected child.</More>
+        <div className="space-y-1" role="radiogroup" aria-label="Matching style">{matchOptions.map((o) => <Opt key={o.v} active={criteria.match_type === o.v} onClick={() => pick("match", { match_type: o.v })} testid={`match-${o.v}`} sub={o.sub}>{o.label}</Opt>)}</div>
+        <More id="match-more">{exactCollectionsAvailable ? "Exact Match finds one identical-looking outfit for every child. Coordinating finds different outfits designed to go together in color and style. Both always cover every selected child." : "Coordinating finds different outfits designed to go together in color and style while covering every selected child."}</More>
       </div>) },
     { id: "look", label: "Complete the Look", value: lookLabel, testid: "filter-look", body: (
       <div data-testid="complete-the-look-section">
@@ -351,9 +366,6 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
         </div>
         <More id="finishing-more">Finishing pieces are optional — they never replace a missing main outfit or drop a child. Only pieces appropriate for the selected children and supported by the listing are shown. Finishing pieces come from approved head-to-toe sets only; sets still awaiting owner approval are not counted.</More>
       </div>) },
-    { id: "colors", label: "Colors", value: colorText, testid: "filter-colors", body: (
-      <RainbowColorPicker value={criteria.colors || []} onChange={(colors) => set({ colors })} />
-    ) },
     { id: "brand", label: "Brand", value: brandLabel, testid: "filter-brand", body: (
       <div data-testid="specific-brand-section">
         <Opt role="switch" active={!!criteria.specific_brand} onClick={() => set((cr) => {
@@ -401,6 +413,13 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" data-testid="filter-grid">
           {controls.map((c) => <Control key={c.id} id={c.id} label={c.label} value={c.value} testid={c.testid} mobile={mobile} open={openId === c.id} onOpenChange={openFor(c.id)} beforeClose={c.beforeClose}>{c.body}</Control>)}
         </div>
+        <div className="mt-4 rounded-3xl border border-line bg-cream/35 p-3 md:p-4" data-testid="family-colors-open">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">Colors</p>
+            <span className="text-xs font-semibold text-ink-soft capitalize" data-testid="family-colors-value">{colorText}</span>
+          </div>
+          <RainbowColorPicker value={criteria.colors || []} onChange={(colors) => set({ colors })} />
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-3" data-testid="row-actions">
           <button type="button" onClick={onBuild} disabled={loading || audienceZero || criteria.child_ids.length === 0} data-testid="build-match-btn" className="h-12 px-7 rounded-full bg-brand text-white font-bold hover:bg-brand-hover active:scale-[0.98] transition-all inline-flex items-center gap-2 disabled:opacity-60 w-full sm:w-auto justify-center">
             {loading ? "Finding sets…" : <><Editable id="deals.build-btn">Find Matching Sets</Editable> <ArrowRight size={18} /></>}
@@ -408,7 +427,7 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
           <button type="button" onClick={onSave} disabled={saving || audienceZero || criteria.child_ids.length === 0} data-testid="save-search-btn-builder" className="h-11 px-5 rounded-full border border-brand/40 text-brand bg-white font-semibold text-sm hover:bg-blush/50 transition-colors inline-flex items-center gap-2 disabled:opacity-60 w-full sm:w-auto justify-center">
             <BookmarkPlus size={16} /> {saving ? "Saving…" : "Save search"}
           </button>
-          <button type="button" onClick={onReset} data-testid="filters-reset" title="Back to the defaults: All the children · Pajamas · All seasons · Any brand · no budget" className="h-11 px-3 rounded-full text-ink-muted text-sm font-semibold hover:text-brand inline-flex items-center gap-1.5 transition-colors"><RotateCcw size={14} /> Reset to defaults</button>
+          <button type="button" onClick={onReset} data-testid="filters-reset" title="Back to the defaults: All the children · Weekday · All seasons · Any brand · no budget" className="h-11 px-3 rounded-full text-ink-muted text-sm font-semibold hover:text-brand inline-flex items-center gap-1.5 transition-colors"><RotateCcw size={14} /> Reset to defaults</button>
           {criteria.child_ids.length === 0 && !audienceZero && <p className="basis-full text-xs text-gold-text font-semibold" data-testid="no-child-note">Pick at least one child under Shopping for before searching.</p>}
         </div>
       </div>

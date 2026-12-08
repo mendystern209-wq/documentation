@@ -40,7 +40,7 @@ export function useDraftSync(builder) {
 export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, accessoriesOpen }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [askSignIn, setAskSignIn] = useState(false);
   useDraftSync(builder);
   const n = builder.items.length;
@@ -52,13 +52,10 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
   };
   if (n === 0) {
     return (
-      <section className="rounded-2xl border border-dashed border-brand/30 bg-white px-4 py-3 text-sm text-ink-soft" data-testid="builder-empty" aria-live="polite">
-        <div className="flex items-start gap-3">
-          <Shirt size={18} className="text-brand shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <p className="font-bold text-ink">Your boutique listing layout starts here.</p>
-            <p className="mt-0.5">Choose an exact size, press <b className="text-ink">Build boutique listing</b>, and each piece appears below in the order it is worn.</p>
-          </div>
+      <section className="rounded-2xl border border-dashed border-brand/30 bg-white px-4 py-2.5 text-sm text-ink-soft" data-testid="builder-empty" aria-live="polite">
+        <div className="flex items-center gap-3">
+          <Shirt size={17} className="text-brand shrink-0" aria-hidden="true" />
+          <p><b className="text-ink">Build a boutique listing:</b> choose an exact size, press <b className="text-ink">Copy for listing</b>, then paste it into your draft.</p>
         </div>
       </section>
     );
@@ -84,7 +81,7 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
           </div>
           <BuyLinks items={builder.items} testid="builder-buy" compact />
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
-            <p>{total == null ? "Total shown once every item has a known price." : "Prices as shown at the retailer today."}{user ? " Saved to your studio as a draft." : ""}</p>
+            <p>{total == null ? "Total shown once every item has a known price." : "Prices reflect the latest retailer check."}</p>
             <button type="button" onClick={() => setBuilder({ ...builder, items: [] })} data-testid="builder-clear" className="underline min-h-9">Clear listing</button>
           </div>
           {askSignIn && !user && (

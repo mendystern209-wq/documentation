@@ -55,7 +55,7 @@ export default function FamilyDeals() {
   const saveGuestFamily = (g) => { setGuestFamily(g); writeGuestFamily(g); };
   const fam = user ? family : guestFamily; // guests browse with device-only children; a signed-in family is never overwritten by guest entries
   const [famLoaded, setFamLoaded] = useState(false);
-  const [criteria, setCriteria] = useState(() => { const u = readUrl(); return { ...DEFAULT_CRITERIA, whom: location.state?.whom || u.whom || "kids_only", ...withOccasions(occasionsOf({ occasion: u.occasion || "pajamas" })), season: u.season || "all_seasons", sleepwear_style: u.sleepwear_style || "" }; });
+  const [criteria, setCriteria] = useState(() => { const u = readUrl(); return { ...DEFAULT_CRITERIA, whom: location.state?.whom || u.whom || "kids_only", ...withOccasions(occasionsOf({ occasion: u.occasion || "weekday" })), season: u.season || "all_seasons", sleepwear_style: u.sleepwear_style || "" }; });
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -123,7 +123,7 @@ export default function FamilyDeals() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const resetFilters = () => { setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Pajamas · All seasons · Any brand · no budget."); };
+  const resetFilters = () => { setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Weekday · All seasons · Any brand · no budget."); };
   const scrollToPanel = () => document.getElementById("family-filter-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const build = async () => {
@@ -290,8 +290,10 @@ export default function FamilyDeals() {
     if (dest && String(dest).startsWith("http")) window.open(dest, "_blank", "noopener,noreferrer");
   };
 
-  const isGuest = !user;
+  const authChecking = user === null;
+  const isGuest = user === false;
   const signIn = () => { localStorage.setItem("pending_auth_return", `${location.pathname}${window.location.search}`); navigate("/auth"); };
+  if (authChecking) return <div className="py-16 text-center text-ink-muted">Loading…</div>;
   if (!isGuest && family === null && !famLoaded) return <div className="py-16 text-center text-ink-muted">Loading…</div>;
   if (!isGuest && (!family || !family.children || family.children.length === 0)) {
     return (
@@ -300,6 +302,12 @@ export default function FamilyDeals() {
   }
 
   const canUnlock = PRELAUNCH_FREE || !!user?.is_premium;
+  const collectionsBrowsingAll = occasionsOf(criteria).join(",") === "weekday"
+    && (criteria.season || "all_seasons") === "all_seasons"
+    && !criteria.sleepwear_style
+    && audienceOf(criteria.whom) === "all"
+    && criteria.whom !== "pick"
+    && !(criteria.colors || []).length;
 
   return (
     <div className="space-y-6 fade-up relative">
@@ -458,7 +466,7 @@ export default function FamilyDeals() {
       )}
 
       <DemoCollectionsGrid onCount={setDemoCount} />
-      {!demoCount && <CollectionsShowcase canUnlock={canUnlock} onData={(d) => setCatalogEmpty(d ? d.length === 0 : null)} suppressEmpty={audienceZero || (results && results.results.length === 0)} onCard={(c) => navigate(`/deal/${c.id}`)} occasion={criteria.occasion} season={criteria.season || "all_seasons"} sleepwear={criteria.occasion === "pajamas" ? criteria.sleepwear_style : ""} audience={audienceOf(criteria.whom)} onEdit={scrollToPanel} onReset={resetFilters} summary={<AppliedSummary criteria={criteria} onEdit={scrollToPanel} testid="collections-applied-filters" />} childIds={criteria.child_ids} colors={criteria.colors || []} />}
+      {!demoCount && <CollectionsShowcase canUnlock={canUnlock} browseAll={collectionsBrowsingAll} onData={(d) => setCatalogEmpty(d ? d.length === 0 : null)} suppressEmpty={audienceZero || (results && results.results.length === 0)} onCard={(c) => navigate(`/deal/${c.id}`)} occasion={criteria.occasion} season={criteria.season || "all_seasons"} sleepwear={criteria.occasion === "pajamas" ? criteria.sleepwear_style : ""} audience={audienceOf(criteria.whom)} onEdit={scrollToPanel} onReset={resetFilters} summary={<AppliedSummary criteria={criteria} onEdit={scrollToPanel} testid="collections-applied-filters" />} childIds={criteria.child_ids} colors={criteria.colors || []} />}
 
       {linkModal && (
         <div className="fixed inset-0 z-[60] bg-ink/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setLinkModal(null)}>
@@ -534,7 +542,7 @@ function collectionHasColors(collection, selected) {
 }
 
 // Featured Collections — fed by the ONE shared filter panel above (no duplicate controls, no second state).
-function CollectionsShowcase({ canUnlock, onCard, suppressEmpty, onData, occasion = "all", season = "all_seasons", sleepwear = "", audience = "all", onEdit, onReset, summary, childIds = [], colors = [] }) {
+function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmpty, onData, occasion = "all", season = "all_seasons", sleepwear = "", audience = "all", onEdit, onReset, summary, childIds = [], colors = [] }) {
   const { user } = useAuth();
   const [collections, setCollections] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -547,35 +555,38 @@ function CollectionsShowcase({ canUnlock, onCard, suppressEmpty, onData, occasio
     setLoaded(false);
     onData && onData(null); // loading: parent drops the ItemList until real data arrives
     const q = new URLSearchParams();
-    if (occasion && occasion !== "all") q.set("occasion", occasion);
-    if (season && season !== "all_seasons") q.set("season", season);
-    if (sleepwearActive && sleepwearActive !== "either") q.set("sleepwear_style", sleepwearActive);
-    if (audience === "boys" || audience === "girls") q.set("target_audience", audience);
-    if (childKey) q.set("child_ids", childKey);
+    if (!browseAll) {
+      if (occasion && occasion !== "all") q.set("occasion", occasion);
+      if (season && season !== "all_seasons") q.set("season", season);
+      if (sleepwearActive && sleepwearActive !== "either") q.set("sleepwear_style", sleepwearActive);
+      if (audience === "boys" || audience === "girls") q.set("target_audience", audience);
+      if (childKey) q.set("child_ids", childKey);
+    }
     setLoadError(false);
     api.get(`/collections${q.toString() ? `?${q}` : ""}`)
       .then(({ data }) => { setCollections(data || []); onData && onData(data || []); })
       .catch(() => { setCollections([]); setLoadError(true); onData && onData(null); })
       .finally(() => setLoaded(true));
-  }, [occasion, season, sleepwearActive, audience, childKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [browseAll, occasion, season, sleepwearActive, audience, childKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!user) { setFits({}); return; }
     setFits({});
   }, [user]);
   const filtered = collections.filter((c) => {
+    if (browseAll) return true;
     if (audience === "boys" && c.whom === "girls") return false;
     if (audience === "girls" && c.whom === "boys") return false;
     return collectionHasColors(c, colors);
   });
-  const narrowed = (occasion && occasion !== "all") || (season && season !== "all_seasons") || !!sleepwearActive || audience !== "all" || colors.length > 0;
+  const narrowed = !browseAll && ((occasion && occasion !== "all") || (season && season !== "all_seasons") || !!sleepwearActive || audience !== "all" || colors.length > 0);
   const occLabel = occasion && occasion !== "all" ? occasionsLabel(occasionsOf({ occasion })) : "";
   const seasonLabel = (SEASONS.find((s) => s.v === season) || {}).label || "";
   const sleepLabel = (SLEEPWEAR.find((s) => s.v === sleepwearActive) || {}).label || "";
   const header = (
     <div className="mb-4">
       <h2 className="font-heading font-extrabold text-2xl text-ink flex items-center gap-2"><ShoppingBag className="text-brand" size={22} /> {loaded && collections.length === 0 ? <span data-testid="collections-coming-title">Coordinated family collections</span> : <Editable id="deals.collection.title">Featured Collections</Editable>}</h2>
-      <p className="text-xs text-ink-muted mt-1" data-testid="collections-subtitle">{collections.length === 0 ? "Coordinated sets are matched to the children you select. Save a search and Ding Me alerts you when one matches your family." : "Browseable merchant family sets. Size coverage is checked per child and shown on each card — a card marked \"No size available\" does not cover that child today. Details reflect our latest content check; the retailer confirms price and stock at checkout."}</p>
-      {summary && <div className="mt-2">{summary}</div>}
+      <p className="text-xs text-ink-muted mt-1" data-testid="collections-subtitle">{collections.length === 0 ? "Coordinated sets are matched to the children you select. Save a search and Ding Me alerts you when one matches your family." : browseAll ? "All published family collections. Choose filters above when you want to narrow them; the retailer confirms price and stock at checkout." : "Browseable merchant family sets. Size coverage is checked per child and shown on each card — a card marked \"No size available\" does not cover that child today. Details reflect our latest content check; the retailer confirms price and stock at checkout."}</p>
+      {summary && !browseAll && <div className="mt-2">{summary}</div>}
     </div>
   );
   if (!loaded) {
