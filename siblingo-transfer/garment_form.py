@@ -45,6 +45,8 @@ _CATEGORY_CANONICAL = {
 
 def infer_from_title(title):
     base = str(title or "").split(" - ")[0].casefold()
+    if re.search(r"\b(?:pajama|pajamas|pj|pjs)\b", base, re.I):
+        return "Pajamas"
     best = None
     for _key, pattern, canonical in _FINAL_FORMS:
         matches = list(re.finditer(pattern, base, re.I))
