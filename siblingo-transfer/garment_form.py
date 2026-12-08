@@ -16,7 +16,7 @@ _FINAL_FORMS = [
     ("dress", r"\bdress(?:es)?\b", "Dresses"),
     ("jumper", r"\bjumpers?\b", "Jumpers"),
     ("skirt", r"\bskirts?\b", "Skirts"),
-    ("pants", r"\b(?:pants|trousers)\b", "Pants"),
+    ("pants", r"\b(?:pants|trousers|shorts)\b", "Pants"),
     ("leggings", r"\bleggings?\b", "Pants"),
     ("bloomers", r"\bbloomers?\b", "Pants"),
     ("blazer", r"\bblazers?\b", "Outerwear"),
