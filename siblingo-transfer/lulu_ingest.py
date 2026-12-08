@@ -135,8 +135,8 @@ def variants_of(p: dict) -> list:
     out = []
     for v in p.get("variants") or []:
         price = str(v.get("price") or "")
-        if not re.fullmatch(r"\d+(\.\d{1,2})?", price):
-            return []  # price must be an exact decimal amount
+        if not re.fullmatch(r"\d+(\.\d{1,2})?", price) or float(price) <= 0:
+            return []  # price must be an exact positive decimal amount; zero is missing evidence, never free clothing
         options = [{"name": o["name"], "value": v.get(f"option{i + 1}") or ""} for i, o in enumerate(p.get("options") or [])]
         size = variant_size(options)
         if not is_size_label(size):
@@ -152,7 +152,7 @@ def variant_problem(p: dict) -> str:
     """Why variants_of() returned nothing — one factual reason per product."""
     if size_option_index(p) is None:
         return "unsupported_size_structure"
-    if any(not re.fullmatch(r"\d+(\.\d{1,2})?", str(v.get("price") or "")) for v in p.get("variants") or []):
+    if any(not re.fullmatch(r"\d+(\.\d{1,2})?", str(v.get("price") or "")) or float(v.get("price") or 0) <= 0 for v in p.get("variants") or []):
         return "missing_price"
     return "malformed_size_values"
 

@@ -92,7 +92,7 @@ def variants_of(p: dict) -> list:
         options = option_values(p, v)
         size = variant_size(options)
         price = str(v.get("price") or "").strip()
-        if not size or not is_size_label(size) or not price or float(price) < 0:
+        if not size or not is_size_label(size) or not price or float(price) <= 0:
             continue
         color = next((o["value"] for o in options if "colo" in o["name"].lower()), "")
         out.append({

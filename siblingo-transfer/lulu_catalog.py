@@ -150,6 +150,14 @@ def money_cents(value):
     return int(d * 100)
 
 
+def positive_price(value) -> bool:
+    """A garment is purchasable only with a real positive merchant price; zero is missing evidence, never free clothing."""
+    try:
+        return money_cents(value) > 0
+    except (ValueError, ArithmeticError):
+        return False
+
+
 def commission_cents(net_cents):
     return int((Decimal(net_cents) / 10).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
@@ -288,7 +296,7 @@ def sale_summary(variants, verified):
     """Exact store markdown (compare-at > price on an in-stock, live-checked size). None when nothing verified."""
     if not verified:
         return None
-    on = [v for v in variants if v.get("compare_at") and v.get("available") is True]
+    on = [v for v in variants if v.get("compare_at") and v.get("available") is True and positive_price(v.get("price"))]
     if not on:
         return None
     best = max(on, key=lambda v: money_cents(v["compare_at"]) - money_cents(v["price"]))
@@ -314,9 +322,10 @@ def public_product(handle):
     p = PUBLIC[handle]
     inventory = _cache.get(handle, p)
     verified = fresh(inventory.get("checked_at"))
-    variants = [_display_variant({**v, "available": v["available"] if verified else None}) for v in inventory["variants"]]
+    priced_source_variants = [v for v in inventory["variants"] if positive_price(v.get("price"))]
+    variants = [_display_variant({**v, "available": v["available"] if verified else None}) for v in priced_source_variants]
     removed = inventory.get("removed", False)
-    ready = shopping_ready(p) and not removed and bool(inventory.get("variants"))
+    ready = shopping_ready(p) and not removed and bool(priced_source_variants)
     checkable = ready and availability_checkable(p) and not removed
     merchant = merchant_name(p)
     reason = None if ready else (f"{merchant} no longer provides this item." if removed else merchant_limitation(p))
@@ -609,7 +618,7 @@ async def look_quote(data: LookQuoteInput):
                           "price_cents": None, "error": merchant_limitation(PUBLIC.get(i.handle, {}))})
             continue
         v = next((v for v in result["variants"] if v["id"] == i.variant_id), None) if isinstance(result, dict) else None
-        if not v:
+        if not v or not positive_price(v.get("price")):
             items.append({"handle": i.handle, "variant_id": i.variant_id, "available": None,
                           "price_cents": None, "error": "This exact item could not be verified. Choose another item or try again."})
             continue
@@ -628,7 +637,7 @@ async def create_referral_cart(data, referral_id, test=False):
         raise HTTPException(422, merchant_limitation(PUBLIC.get(data.handle, {})))
     live = await refresh_one(data.handle, force=True)
     variant = next((v for v in live["variants"] if v["id"] == data.variant_id), None)
-    if not variant or not variant["available"]:
+    if not variant or not variant["available"] or not positive_price(variant.get("price")):
         raise HTTPException(409, "That exact size is no longer available. Please select another size.")
     if data.expected_price is not None:
         try:
