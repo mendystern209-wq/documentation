@@ -1116,17 +1116,72 @@ def _is_test_collection(c: dict) -> bool:
     return any(w in name for w in ("test", "demo", "eligibility", "sample", "example", "placeholder"))
 
 
-def _child_candidate_sizes(child: dict) -> list:
-    vals = []
-    for k in ("size", "top_size", "bottom_size", "dress_size", "shoe_size"):
-        v = str(child.get(k, "")).strip().lower()
-        if v:
-            vals.append(v)
+def _brand_match_key(value: str) -> str:
+    key = re.sub(r"[^a-z0-9]", "", (value or "").strip().lower())
+    if key.startswith("the"):
+        key = key[3:]
+    if "lulukids" in key:
+        return "lulukids"
+    if "casualplace" in key:
+        return "casualplace"
+    return key
+
+
+def _size_row_catalog_category(value: str) -> str:
+    key = (value or "").strip().lower()
+    if not key:
+        return ""
+    if key in sizing_categories.GARMENTS:
+        return sizing_categories.GARMENTS[key][2]
+    if key in sizing_categories.LEGACY:
+        return key
+    if key == "shoes":
+        return "footwear"
+    return key
+
+
+def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
+    """Parent-entered size evidence, ordered exact-brand/category rows before universal legacy rows.
+    A size saved for another brand, a chart-reference row, or a different garment family never counts."""
+    vals_exact, vals_universal = [], []
+
+    def add(lst, value):
+        v = str(value or "").strip().lower()
+        if v and v not in lst:
+            lst.append(v)
+
+    item_brand = _brand_match_key((item or {}).get("brand") or (item or {}).get("retailer") or (item or {}).get("merchant") or "") if item else ""
+    item_cat = _size_row_catalog_category((item or {}).get("clothing_type") or (item or {}).get("category") or "") if item else ""
+
     for bs in child.get("brand_sizes") or []:
-        v = str((bs or {}).get("size") or "").strip().lower()
-        if v and v not in vals:
-            vals.append(v)
-    return vals
+        if (bs or {}).get("kind", "wears") != "wears":
+            continue  # chart-reference rows are comparison evidence only, never what the child wears
+        size = (bs or {}).get("size")
+        row_brand = _brand_match_key((bs or {}).get("brand") or "")
+        if item and row_brand and item_brand and row_brand != item_brand:
+            continue
+        row_cat = _size_row_catalog_category((bs or {}).get("clothing_type") or "")
+        if item and row_cat and item_cat and row_cat != item_cat:
+            continue
+        if item and row_brand and item_brand and row_brand == item_brand:
+            add(vals_exact, size)
+        else:
+            add(vals_universal, size)
+
+    direct_keys = ["size"]
+    if item_cat == "tops":
+        direct_keys.append("top_size")
+    elif item_cat == "bottoms":
+        direct_keys.append("bottom_size")
+    elif item_cat == "dresses":
+        direct_keys.append("dress_size")
+    elif item_cat == "footwear":
+        direct_keys.append("shoe_size")
+    elif not item:
+        direct_keys.extend(["top_size", "bottom_size", "dress_size", "shoe_size"])
+    for key in direct_keys:
+        add(vals_universal, child.get(key))
+    return vals_exact + vals_universal
 
 
 def _age_eligible(child: dict, item: dict) -> bool:
@@ -1161,7 +1216,7 @@ def _child_qualifies(child: dict, item: dict, require_public: bool = True):
     sizes = [str(s).lower() for s in (item.get("sizes") or [])]
     matched = None
     if sizes:
-        for cs in _child_candidate_sizes(child):
+        for cs in _child_candidate_sizes(child, item):
             if cs in sizes:
                 matched = cs
                 break
