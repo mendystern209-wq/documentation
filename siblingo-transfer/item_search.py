@@ -239,24 +239,31 @@ def occasion_ok(product, constraint):
     return not constraint or bool(product_occasions(product) & constraint)
 
 
-GARMENT_TOKEN_SYNONYMS = {
-    "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby"},
-    "blouse": {"blouse", "shirt", "top"},
-    "top": {"top", "shirt", "blouse", "tee", "tshirt"},
-    "tee": {"tee", "tshirt", "shirt", "top"},
-    "tshirt": {"tshirt", "tee", "shirt", "top"},
-    "rugby": {"rugby", "shirt"},
-    "pant": {"pant", "trouser", "legging"},
-    "trouser": {"trouser", "pant"},
-    "onesie": {"onesie", "bodysuit"},
-    "bodysuit": {"bodysuit", "onesie"},
-    "footie": {"footie", "sleeper", "stretchy"},
-    "sleeper": {"sleeper", "footie", "stretchy"},
+GARMENT_TOKEN_WEIGHTS = {
+    "shirt": {"shirt": 1.0, "tshirt": 0.95, "tee": 0.92, "rugby": 0.9, "blouse": 0.88, "top": 0.85},
+    "blouse": {"blouse": 1.0, "shirt": 0.9, "top": 0.85, "tee": 0.72, "tshirt": 0.72},
+    "top": {"top": 1.0, "tshirt": 0.95, "tee": 0.92, "shirt": 0.9, "blouse": 0.88},
+    "tee": {"tee": 1.0, "tshirt": 0.98, "shirt": 0.84, "top": 0.8},
+    "tshirt": {"tshirt": 1.0, "tee": 0.95, "shirt": 0.84, "top": 0.8},
+    "rugby": {"rugby": 1.0, "shirt": 0.88, "top": 0.78},
+    "pant": {"pant": 1.0, "trouser": 0.98, "legging": 0.88},
+    "trouser": {"trouser": 1.0, "pant": 0.98},
+    "onesie": {"onesie": 1.0, "bodysuit": 0.98},
+    "bodysuit": {"bodysuit": 1.0, "onesie": 0.98},
+    "footie": {"footie": 1.0, "sleeper": 0.98, "stretchy": 0.98},
+    "sleeper": {"sleeper": 1.0, "footie": 0.98, "stretchy": 0.98},
 }
 
 
+def token_match_weight(token, text_tokens):
+    if token in text_tokens:
+        return 1.0
+    matches = [weight for synonym, weight in GARMENT_TOKEN_WEIGHTS.get(token, {}).items() if synonym in text_tokens]
+    return max(matches, default=0.0)
+
+
 def token_match(token, text_tokens):
-    return bool(({token} | GARMENT_TOKEN_SYNONYMS.get(token, set())) & text_tokens)
+    return token_match_weight(token, text_tokens) > 0
 
 
 def relevance(query, text):
@@ -271,7 +278,7 @@ def relevance(query, text):
     requested_colors = q & COLOR_TOKENS
     matched_colors = requested_colors & t
     if core:
-        core_overlap = sum(1 for token in core if token_match(token, t)) / len(core)
+        core_overlap = sum(token_match_weight(token, t) for token in core) / len(core)
         if core_overlap == 0:
             return 0.0
         color_overlap = len(matched_colors) / max(1, len(requested_colors))
@@ -285,7 +292,7 @@ def relevance(query, text):
         return score
     if not (q - OCCASION_CONTEXT_TOKENS):
         return 0.0
-    overlap = sum(1 for token in q if token_match(token, t)) / len(q)
+    overlap = sum(token_match_weight(token, t) for token in q) / len(q)
     phrase_bonus = 0.2 if query.casefold().strip() in (text or "").casefold() else 0.0
     return min(1.0, overlap + phrase_bonus)
 
