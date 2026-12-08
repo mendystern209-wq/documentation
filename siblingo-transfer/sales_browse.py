@@ -105,7 +105,7 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
              and (not section_world or section_world == (i.get("section_world") or "Clothing"))
              and (not subcategory or subcategory.casefold() == (i.get("subtype") or "other").casefold())
              and (not category or category == i.get("category"))
-             and (not season or season == i.get("season"))
+             and lulu_catalog.season_matches(season, i.get("season"))
              and (not store or (i.get("retailer") or "").casefold() == store.casefold())
              and _matches_size(i, wanted_sizes)
              and (ceiling is None or int(round(float((i.get("sale") or {}).get("current_price") or 0) * 100)) <= ceiling)

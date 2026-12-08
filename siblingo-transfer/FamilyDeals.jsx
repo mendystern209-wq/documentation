@@ -62,7 +62,7 @@ export default function FamilyDeals() {
     const occasion = u.occasion || shared.occasion || "weekday";
     return {
       ...DEFAULT_CRITERIA,
-      whom: location.state?.whom || u.whom || "kids_only",
+      whom: location.state?.whom || u.whom || (shared.lane === "Boys" ? "boys" : shared.lane === "Girls" ? "girls" : "kids_only"),
       ...withOccasions(occasionsOf({ occasion })),
       season: u.season || shared.season || "all_seasons",
       sleepwear_style: u.sleepwear_style || "",
@@ -118,9 +118,16 @@ export default function FamilyDeals() {
   const audienceZero = !!(fam && (fam.children || []).length > 0 &&
     (criteria.whom === "pick" ? criteria.child_ids.length === 0 : eligibleKids.length === 0));
 
+  const skipInitialSharedPersist = React.useRef(true);
   useEffect(() => {
+    // Merely opening Family Sets must not impose its default weekday filters on Catalog/On Sale.
+    // Once the shopper actually changes a compatible family filter, the current state becomes shared.
+    if (skipInitialSharedPersist.current) {
+      skipInitialSharedPersist.current = false;
+      return;
+    }
     persistFamilySharedFilters(criteria, occasionsOf(criteria));
-  }, [criteria.occasion, criteria.season, criteria.specific_brand, criteria.brand_mode, JSON.stringify(criteria.brands || []), JSON.stringify(criteria.colors || [])]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [criteria.whom, criteria.occasion, criteria.season, criteria.specific_brand, criteria.brand_mode, JSON.stringify(criteria.brands || []), JSON.stringify(criteria.colors || [])]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One shared filter state drives the finder AND the Featured Collections list; URL mirrors it for deep links/Back.
   const skipPush = React.useRef(true);

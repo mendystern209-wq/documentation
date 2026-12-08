@@ -40,6 +40,7 @@ export function clearFamilySharedFilters() {
   delete next.occasion;
   delete next.season;
   delete next.store;
+  delete next.lane;
   delete next.colors;
   delete next.color_families;
   delete next.updated_at;
@@ -120,8 +121,11 @@ export function familyColorsToCatalog(colors) {
 export function sharedFamilyPatch(shared = readRaw()) {
   const patch = {};
   if (shared.occasion) patch.occasion = shared.occasion;
-  if (shared.season) patch.season = shared.season;
+  const sharedSeason = String(shared.season || "").toLowerCase();
+  const broadSeason = ["spring", "summer", "fall", "winter"].find((season) => sharedSeason === season || sharedSeason.startsWith(`${season} `));
+  if (broadSeason) patch.season = broadSeason;
   if (shared.store) patch.store = shared.store;
+  if (shared.lane === "Boys" || shared.lane === "Girls") patch.lane = shared.lane;
   if (Array.isArray(shared.color_families)) patch.colors = shared.color_families.map(normalizeFamilyColor).filter(Boolean);
   else if (shared.colors) patch.colors = catalogColorFamilies(shared.colors);
   return patch;
@@ -134,6 +138,7 @@ export function familySharedSnapshot(criteria, occasions) {
     occasion: occasionList.join(","),
     season: ["spring", "summer", "fall", "winter"].includes(criteria.season) ? criteria.season : "",
     store: brands.length === 1 ? brands[0] : "",
+    lane: criteria.whom === "boys" ? "Boys" : criteria.whom === "girls" ? "Girls" : "",
     color_families: (criteria.colors || []).map(normalizeFamilyColor).filter(Boolean),
     colors: familyColorsToCatalog(criteria.colors || []),
   };
@@ -143,7 +148,7 @@ export function persistFamilySharedFilters(criteria, occasions) {
   const existing = readRaw();
   const snapshot = familySharedSnapshot(criteria, occasions);
   const nextFamilies = Array.isArray(snapshot.color_families) ? snapshot.color_families : [];
-  const oldFamilies = Array.isArray(existing.color_families) ? existing.color_families.map(normalizeFamilyColor).filter(Boolean) : [];
+  const oldFamilies = Array.isArray(existing.color_families) ? existing.color_families.map(normalizeFamilyColor).filter(Boolean) : catalogColorFamilies(existing.colors);
   const patch = { ...snapshot };
   delete patch.colors;
   if (JSON.stringify(oldFamilies) !== JSON.stringify(nextFamilies)) patch.colors = familyColorsToCatalog(nextFamilies);

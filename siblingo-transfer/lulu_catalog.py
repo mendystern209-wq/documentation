@@ -512,6 +512,15 @@ def size_filter_key(value):
     return lulu_ingest.display_size(value).strip().casefold()
 
 
+def season_matches(wanted, actual):
+    """Broad shopper seasons also cover merchant year-specific seasons such as fall 2025."""
+    if not wanted:
+        return True
+    w = str(wanted).casefold().strip()
+    a = str(actual or "").casefold().strip()
+    return w == a or (w in {"spring", "summer", "fall", "winter"} and a.startswith(w + " "))
+
+
 def size_keys(size_param: str) -> set:
     """Comma-separated exact merchant sizes chosen by the shopper (ORed). A merchant-printed component of a range label can match that same label; never converted, interpolated, or guessed."""
     return {size_filter_key(x) for x in (size_param or "").split(",") if x.strip()}
@@ -757,7 +766,7 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
             and (not lane or lane in department_lanes(p))
             and (not section_world or section_world == (p.get("section_world") or "Clothing"))
             and (not subcategory or subcategory.casefold() == (p.get("subtype") or "other").casefold())
-            and (not category or category == p["category"]) and (not season or season == p.get("season"))
+            and (not category or category == p["category"]) and season_matches(season, p.get("season"))
             and (not in_stock or p["in_stock"]))
     noncolor_rows = [p for p in rows if passes_noncolor(p)]
     rows = [p for p in noncolor_rows if _colour_match(p, wanted_colours)]
