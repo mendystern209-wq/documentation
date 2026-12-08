@@ -92,7 +92,7 @@ COLOR_TOKENS = {
 
 def token_form(token):
     plural = {
-        "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
+        "dress": "dress", "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
         "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
         "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
         "blouses": "blouse", "tops": "top",
@@ -101,7 +101,7 @@ def token_form(token):
         return plural
     if len(token) > 5 and token.endswith("sses"):
         return token[:-2]
-    return token[:-1] if len(token) > 5 and token.endswith("s") else token
+    return token[:-1] if len(token) > 4 and token.endswith("s") else token
 
 
 def search_tokens(text):
