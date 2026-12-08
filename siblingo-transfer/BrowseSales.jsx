@@ -185,7 +185,7 @@ export default function BrowseSales() {
           <ul className="mt-4 flex flex-wrap gap-2 text-xs text-ink-soft" data-testid="browse-sales-sources">
             {d.sources.map((s) => <li key={s.merchant} className="rounded-full border border-line bg-white px-3 py-1" data-testid={`browse-sales-source-${s.merchant.replace(/\W+/g, "-").toLowerCase()}`}><b className="text-ink">{s.merchant}</b> · {s.method}{s.total != null ? ` · ${s.checked}/${s.total} styles checked` : ` · ${s.checked} on sale`}{s.refreshing ? " · check running" : ""} · last {when(s.last_refresh)}</li>)}
           </ul>
-          <p className="mt-4 text-sm font-semibold text-ink-soft" data-testid="browse-sales-count">{d.count} {d.count === 1 ? "sale" : "sales"} shown</p>
+          <p className="mt-4 text-sm font-semibold text-ink-soft" data-testid="browse-sales-count">{Number(d.count).toLocaleString()} verified {d.count === 1 ? "sale" : "sales"}{d.pages > 1 ? ` · page ${d.page} of ${d.pages}` : ""}</p>
           {d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
           <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
             {d.items.map((it) => (

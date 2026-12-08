@@ -76,7 +76,8 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
     patpat, patpat_checked = await _patpat_markdowns()
     items += patpat
     items = [i for i in items if (i.get("retailer") or "").lower() not in EXCLUDED_MERCHANTS]
-    facets = _facets(items)
+    all_items = list(items)
+    facets = _facets(all_items)
 
     qf = q.casefold().strip()
     wanted_sizes = lulu_catalog.size_keys(size)
@@ -111,13 +112,15 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
     total = len(items)
     start = (page - 1) * limit
     page_items = items[start:start + limit]
-    extra_merchants = sorted({i.get("retailer") for i in items if i.get("retailer") and i.get("retailer") not in {"Lulu Kids Clothing", "PatPat"}})
-    sources = [{"merchant": "Lulu Kids Clothing", "method": "live store price + compare-at check", "checked": lulu["checked"], "total": lulu["total"], "refreshing": lulu["refreshing"], "last_refresh": lulu["last_refresh"]},
-               {"merchant": "PatPat", "method": "official partner catalog rows (exact SKUs)", "checked": len(patpat), "last_refresh": patpat_checked}]
-    for merchant in extra_merchants:
-        merchant_items = [i for i in items if i.get("retailer") == merchant]
-        sources.append({"merchant": merchant, "method": "live store price + compare-at check", "checked": len(merchant_items), "last_refresh": max((i.get("checked_at") or "" for i in merchant_items), default=None)})
+    sources = []
+    for merchant in sorted({i.get("retailer") for i in all_items if i.get("retailer")}):
+        merchant_items = [i for i in all_items if i.get("retailer") == merchant]
+        sources.append({"merchant": merchant,
+                        "method": "official partner catalog rows (exact SKUs)" if merchant == "PatPat" else "live store price + compare-at check",
+                        "checked": len(merchant_items),
+                        "refreshing": lulu["refreshing"] if merchant != "PatPat" else False,
+                        "last_refresh": max((i.get("checked_at") or "" for i in merchant_items), default=None)})
     return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets,
             "sources": sources,
-            "empty_reason": None if items else ("Lulu's live price check is still running — markdowns appear as sizes are verified." if lulu["refreshing"] and lulu["checked"] < lulu["total"]
+            "empty_reason": None if items else ("The live store price check is still running — markdowns appear as sizes are verified." if lulu["refreshing"] and lulu["checked"] < lulu["total"]
                                                 else "No verified markdowns match right now. We only list a sale when the store itself shows a lower price than its regular price on an in-stock size.")})
