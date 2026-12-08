@@ -142,6 +142,7 @@ function SaleCard({ it }) {
 }
 
 const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "", compare: false };
+const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function BrowseSales() {
   const [d, setD] = useState(null);
@@ -181,7 +182,7 @@ export default function BrowseSales() {
         <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch, department: "" })); setPage(1); }} />
         <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          {selectRow.map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{values?.map((v) => <option key={v} value={v}>{OCCASIONS[v] || v}</option>)}</select></label>)}
+          {selectRow.map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{filters[key] && !(values || []).includes(filters[key]) && <option value={filters[key]}>{filterValueLabel(filters[key])}</option>}{values?.map((v) => <option key={v} value={v}>{filterValueLabel(v)}</option>)}</select></label>)}
           <label className="text-xs font-semibold text-ink">Max price ($)<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={(e) => update("max_price", e.target.value)} data-testid="sale-filter-max-price" /></label>
           <label className="text-xs font-semibold text-ink">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={(e) => update("sort", e.target.value)} data-testid="browse-sales-sort"><option value="percent">Biggest markdown</option><option value="price">Lowest price</option><option value="price_desc">Highest price</option><option value="name">Name</option></select></label>
         </div>

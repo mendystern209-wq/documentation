@@ -283,7 +283,7 @@ export default function DealPage() {
                     </ImageStage>
                     <p className="p-2.5 pb-1 text-xs font-semibold text-ink leading-snug line-clamp-2" data-testid={`piece-title-${it.id}`}>{it.retailer_title || it.name || it.title}</p>
                     {optionalUnavailableForSelection(it) && (
-                      <p className="mx-2.5 mb-1 rounded-lg bg-cream px-2 py-1 text-[10px] font-bold text-ink-muted" data-testid={`piece-optional-unavailable-${it.id}`}>Optional piece — no exact size shown for your current selection</p>
+                      <p className="mx-2.5 mb-1 rounded-lg bg-cream px-2 py-1 text-[10px] font-bold text-ink-muted" data-testid={`piece-optional-unavailable-${it.id}`}>Optional piece — exact-size availability depends on the selected children</p>
                     )}
                     {it.match_evidence && (
                       <p className="px-2.5 pb-1 text-[10px] italic text-ink-soft leading-snug line-clamp-3" data-testid={`piece-match-evidence-${it.id}`}>“{it.match_evidence}”</p>
