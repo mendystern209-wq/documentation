@@ -341,6 +341,20 @@ def verified_sales():
     return {"items": sorted(out, key=lambda x: -x["sale"]["discount_percent"]), "checked": sum(1 for h in PUBLIC if fresh((_cache.get(h) or {}).get("checked_at"))), "total": len(PUBLIC), "refreshing": _refreshing, "last_refresh": _last_run}
 
 
+
+
+def apply_display_category(row, source):
+    """Use a canonical garment form derived from explicit merchant title/category evidence for filtering,
+    while preserving the noisy/raw merchant category separately. Owner-curated category labels win."""
+    raw = source.get("category") or row.get("category") or ""
+    if raw:
+        row.setdefault("merchant_category", raw)
+    curated = (source.get("curation_sources") or {}).get("category") == "owner"
+    if not curated:
+        import garment_form
+        row["category"] = garment_form.canonical_form(source.get("title") or row.get("title"), raw, source.get("clothing_type") or raw)
+    return row
+
 def public_product(handle):
     p = PUBLIC[handle]
     inventory = _cache.get(handle, p)
@@ -363,7 +377,7 @@ def public_product(handle):
     for key in ("color", "colors", "color_details", "merchant_tags", "merchant_product_type", "vendor"):
         if p.get(key):
             row[key] = p[key]
-    return row
+    return apply_display_category(row, p)
 
 
 @functools.lru_cache(maxsize=4096)
