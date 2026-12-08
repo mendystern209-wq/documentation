@@ -3276,7 +3276,7 @@ def _mk_match_input(f: dict) -> "MatchInput":
         sleepwear_style=f.get("sleepwear_style") or "",
         match_type=f.get("match_type") or "exact_match", coordination_method=f.get("coordination_method") or "",
         specific_brand=bool(f.get("specific_brand")), brands=f.get("brands") or [], brand_mode=f.get("brand_mode") or "prefer",
-        color_relationship=bool(f.get("color_relationship")), complete_the_look=bool(f.get("complete_the_look")),
+        color_relationship=bool(f.get("color_relationship")), colors=f.get("colors") or [], complete_the_look=bool(f.get("complete_the_look")),
         finishing_pieces=f.get("finishing_pieces") or [],
         budget_type=f.get("budget_type") or "family", budget_amount=_match_budget_amount(f.get("budget_amount")),
     )
@@ -3288,6 +3288,8 @@ async def _why_not(coll: dict, pmap: dict, targets: list, data: "MatchInput") ->
     if want != have:
         return {"reason": "style", "detail": f"This collection is a {have.replace('_', ' ')} set; the saved search asks for {want.replace('_', ' ')}."}
     view = await build_deal_view(clean(coll), pmap, targets)
+    if not _view_has_selected_colors(view, data.colors):
+        return {"reason": "color", "detail": "This collection does not include every selected color family as a main garment color."}
     rows = view.get("per_child_coverage") or []
     missing = [r.get("nickname") or "a child" for r in rows if not r.get("qualified")] or list(view.get("missing_children") or [])
     if not view.get("complete") or missing or not view.get("covers_all_selected_children"):
