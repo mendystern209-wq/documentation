@@ -177,7 +177,7 @@ def candidates(public):
         if not all(parsed.get(k) for k in ("form", "colour", "series")):
             continue
         if parsed.get("family_tag"):
-            key = ("merchant-family-tag", parsed["series"], parsed["colour"])
+            key = ("merchant-family-tag", parsed["series"], parsed["colour"], str(p.get("season") or "").casefold())
         else:
             if not parsed.get("story"):
                 continue
