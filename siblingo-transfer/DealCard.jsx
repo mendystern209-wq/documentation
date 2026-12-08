@@ -21,7 +21,14 @@ export function optimizedImage(url, width = 700) {
 // isn't verified skin-free it falls back to a neutral, per-product text tile — never a shared hero.
 // Standardized 4:3 stage on every breakpoint; each garment is fitted whole (object-contain), never cropped.
 export function Collage({ tiles, name }) {
-  const t = (tiles && tiles.length ? tiles : [{ name, image: "" }]).slice(0, 4);
+  const raw = tiles && tiles.length ? tiles : [{ name, image: "" }];
+  const seen = new Set();
+  const t = raw.filter((tile) => {
+    const key = tile.id || tile.image || tile.name || "tile";
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 4);
   const three = t.length === 3;
   const cols = t.length <= 1 ? "grid-cols-1" : "grid-cols-2";
   const rows = t.length > 2 ? "grid-rows-2" : "grid-rows-1";
