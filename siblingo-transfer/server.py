@@ -7158,7 +7158,9 @@ app.include_router(catalog_router)
 app.include_router(lulu_catalog.router)
 app.include_router(lulu_catalog.admin_router)
 import lulu_ingest  # noqa: E402
+import casual_ingest  # noqa: E402
 app.include_router(lulu_ingest.admin_router)
+app.include_router(casual_ingest.admin_router)
 app.include_router(item_search.router)
 
 @app.on_event("startup")

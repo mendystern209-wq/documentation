@@ -31,7 +31,8 @@ from db import db
 router = APIRouter(prefix="/api/lulu", tags=["lulu"])
 admin_router = APIRouter(prefix="/api/admin/lulu", dependencies=[Depends(require_admin)])
 LOG = logging.getLogger("siblingo.lulu")
-ENDPOINT = "https://lulu-web-store.myshopify.com/api/2026-10/graphql.json"
+LULU_ENDPOINT = "https://lulu-web-store.myshopify.com/api/2026-10/graphql.json"
+ENDPOINT = LULU_ENDPOINT  # backwards-compatible name for the original Lulu integration
 SEED = json.loads((Path(__file__).parent / "data/lulu_winter_reviewed.json").read_text())
 SEED_PRODUCTS = {p["handle"]: p for p in SEED["products"]}  # human-reviewed winter export (kept verbatim)
 PRODUCT_ONLY_STATUSES = {"reviewed_product_only", "screened_product_only"}
@@ -48,22 +49,46 @@ def availability_checkable(p: dict) -> bool:
     return bool(p.get("shopify_product_id") and p.get("variants"))
 
 
+def merchant_name(p: dict) -> str:
+    return p.get("merchant") or "Lulu Kids Clothing"
+
+
+def merchant_endpoint(p: dict) -> str:
+    if merchant_name(p) == "The Casual Place":
+        return "https://thecasualplace.myshopify.com/api/2026-10/graphql.json"
+    return LULU_ENDPOINT
+
+
+def merchant_hosts(p: dict) -> set:
+    if merchant_name(p) == "The Casual Place":
+        return {"thecasualplace.com", "www.thecasualplace.com", "thecasualplace.myshopify.com"}
+    return {"www.lulukidsclothing.com", "lulukidsclothing.com", "lulu-web-store.myshopify.com"}
+
+
 def merchant_limitation(p: dict) -> str:
+    merchant = merchant_name(p)
     status = p.get("photo_status") or ""
     if status == "held_person_detected":
         return "A product-only image is not available for this item, so Siblingo cannot verify it yet."
     if not p.get("image_url"):
-        return "Lulu does not provide a usable product-only image for this item."
-    return "Lulu does not provide enough exact product information for Siblingo to check this item."
+        return f"{merchant} does not provide a usable product-only image for this item."
+    return f"{merchant} does not provide enough exact product information for Siblingo to check this item."
 
 
 async def reload_catalog():
     """Seed records always win; ingested storefront records (screened product-only image, priced size variants) join them."""
     import lulu_ingest
     extra = await lulu_ingest.load_ingested(set(SEED_PRODUCTS))
+    try:
+        import casual_ingest
+        casual_extra = await casual_ingest.load_ingested()
+    except Exception as exc:
+        casual_extra = {}
+        LOG.warning("Casual catalog could not be loaded: %s", exc)
     PRODUCTS.clear()
     PRODUCTS.update(SEED_PRODUCTS)
     PRODUCTS.update(extra)
+    PRODUCTS.update(casual_extra)
     PUBLIC.clear()
     PUBLIC.update(PRODUCTS)
     SHOPPABLE.clear()
@@ -76,7 +101,7 @@ async def reload_catalog():
         await asyncio.wait_for(color_enrichment.load_into_products(SHOPPABLE), timeout=8)
     except Exception:
         pass
-    LOG.info("Lulu catalog loaded: seed=%s ingested=%s public=%s curated=%s", len(SEED_PRODUCTS), len(extra), len(PUBLIC), len(CURATED))
+    LOG.info("Catalog loaded: lulu_seed=%s lulu_ingested=%s casual=%s public=%s curated=%s", len(SEED_PRODUCTS), len(extra), len(casual_extra), len(PUBLIC), len(CURATED))
     fam = None
     if os.environ.get("STARTUP_WRITES", "1").lower() not in {"0", "off", "false", "readonly"}:
         import lulu_family
@@ -128,11 +153,11 @@ def commission_cents(net_cents):
     return int((Decimal(net_cents) / 10).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
-async def graphql(query, variables):
+async def graphql(query, variables, endpoint=ENDPOINT):
     for attempt in range(3):
         try:
             async with httpx.AsyncClient(timeout=25, follow_redirects=False) as cx:
-                r = await cx.post(ENDPOINT, json={"query": query, "variables": variables})
+                r = await cx.post(endpoint, json={"query": query, "variables": variables})
             r.raise_for_status()
             body = r.json()
             if body.get("errors"):
@@ -140,7 +165,7 @@ async def graphql(query, variables):
             return body["data"]
         except (httpx.HTTPError, ValueError, KeyError):
             if attempt == 2:
-                raise HTTPException(503, "Lulu could not be checked. Please try again.")
+                raise HTTPException(503, "The merchant could not be checked. Please try again.")
             await asyncio.sleep(0.5 * (attempt + 1))
 
 
@@ -157,13 +182,15 @@ async def refresh_one(handle, force=False):
         async with _semaphore:
             after, variants = None, []
             for _ in range(12):
-                body = await graphql(PRODUCT_QUERY, {"handle": handle, "after": after})
+                product_record = PUBLIC[handle]
+                query_handle = product_record.get("merchant_product_handle", handle)
+                body = await graphql(PRODUCT_QUERY, {"handle": query_handle, "after": after}, endpoint=merchant_endpoint(product_record))
                 p = body.get("product")
                 if not p:
                     result = {"handle": handle, "checked_at": now().isoformat(), "variants": [], "removed": True}
                     _cache[handle] = result
                     return result
-                if p["id"] != PUBLIC[handle]["shopify_product_id"] or p["handle"] != handle:
+                if p["id"] != PUBLIC[handle]["shopify_product_id"] or p["handle"] != query_handle:
                     raise HTTPException(503, "Product identity needs review")
                 for v in p["variants"]["nodes"]:
                     price = v["price"]
@@ -272,15 +299,17 @@ def public_product(handle):
     removed = inventory.get("removed", False)
     ready = shopping_ready(p) and not removed and bool(inventory.get("variants"))
     checkable = ready and availability_checkable(p) and not removed
-    reason = None if ready else ("Lulu no longer provides this item." if removed else merchant_limitation(p))
-    row = {k: p[k] for k in ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")} | {"retailer": MERCHANT_BRAND, "curation_sources": p.get("curation_sources") or {}} | {
+    merchant = merchant_name(p)
+    reason = None if ready else (f"{merchant} no longer provides this item." if removed else merchant_limitation(p))
+    row_keys = ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")
+    row = {k: p[k] for k in row_keys if k in p} | {"retailer": merchant, "curation_sources": p.get("curation_sources") or {}} | {
         "variants": variants, "checked_at": inventory.get("checked_at"), "stock_verified": verified,
         "removed": removed, "price_from": min((Decimal(v["price"]) for v in variants), default=None),
         "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified),
         "shopping_ready": ready, "availability_checkable": checkable,
         "unavailable_reason": reason,
         "availability_label": "Available to check" if ready else "Not available"}
-    for key in ("color", "colors", "color_details"):
+    for key in ("color", "colors", "color_details", "merchant_tags", "merchant_product_type", "vendor"):
         if p.get(key):
             row[key] = p[key]
     return row
@@ -592,10 +621,11 @@ async def create_referral_cart(data, referral_id, test=False):
     attributes = [{"key": "Siblingo referral", "value": referral_id}, {"key": "Siblingo source", "value": "siblingo.co"}]
     if test:
         attributes.append({"key": "Siblingo test", "value": "yes - not a sale"})
-    result = (await graphql(CART_MUTATION, {"input": {"lines": [{"merchandiseId": variant["id"], "quantity": 1}], "attributes": attributes}}))["cartCreate"]
+    product_record = PUBLIC[data.handle]
+    result = (await graphql(CART_MUTATION, {"input": {"lines": [{"merchandiseId": variant["id"], "quantity": 1}], "attributes": attributes}}, endpoint=merchant_endpoint(product_record)))["cartCreate"]
     cart = result.get("cart")
     if result.get("userErrors") or result.get("warnings") or not cart:
-        raise HTTPException(409, "Lulu could not confirm this cart. Please recheck your selection.")
+        raise HTTPException(409, f"{merchant_name(product_record)} could not confirm this cart. Please recheck your selection.")
     attrs = {a["key"]: a["value"] for a in cart["attributes"]}
     lines = cart["lines"]["nodes"]
     checkout = urlparse(cart["checkoutUrl"])
@@ -604,7 +634,7 @@ async def create_referral_cart(data, referral_id, test=False):
     cart_price = lines[0]["merchandise"].get("price", {})
     if cart_price.get("currencyCode") != "USD" or cart_price.get("amount") is None or money_cents(cart_price["amount"]) != money_cents(variant["price"]):
         raise HTTPException(409, "The cart price changed. Check the selected size again before continuing.")
-    if checkout.scheme != "https" or checkout.hostname not in {"www.lulukidsclothing.com", "lulukidsclothing.com", "lulu-web-store.myshopify.com"}:
+    if checkout.scheme != "https" or checkout.hostname not in merchant_hosts(product_record):
         raise HTTPException(503, "Checkout destination needs review")
     return cart, variant
 
@@ -774,16 +804,26 @@ async def refresh_all():
         import lulu_ingest
         store = await lulu_ingest.fetch_store()
         by_handle = {p.get("handle"): p for p in store if p.get("handle")}
+        casual_store = []
+        casual_by_handle = {}
+        try:
+            import casual_ingest
+            casual_store = await casual_ingest.fetch_store()
+            casual_by_handle = {casual_ingest.public_handle(p.get("handle")): p for p in casual_store if p.get("handle")}
+        except Exception:  # noqa: BLE001
+            LOG.exception("Casual bulk storefront fetch failed")
         checked_at = now().isoformat()
         errors = 0
-        for handle in PUBLIC:
-            raw = by_handle.get(handle)
+        for handle, record in PUBLIC.items():
+            is_casual = merchant_name(record) == "The Casual Place"
+            raw = (casual_by_handle if is_casual else by_handle).get(handle)
             if not raw:
                 _cache[handle] = {"handle": handle, "checked_at": checked_at, "variants": [], "removed": True}
                 continue
             try:
                 variants = []
-                for rv in lulu_ingest.variants_of(raw):
+                source_variants = casual_ingest.variants_of(raw) if is_casual else lulu_ingest.variants_of(raw)
+                for rv in source_variants:
                     v = dict(rv)
                     compare = v.pop("compare_at_price", None)
                     if compare:
@@ -798,7 +838,7 @@ async def refresh_all():
                 errors += 1
         _last_errors = errors
         _last_run = now().isoformat()
-        LOG.info("Lulu bulk refresh complete: products=%s storefront=%s failures=%s", len(PUBLIC), len(store), errors)
+        LOG.info("Bulk refresh complete: products=%s lulu_storefront=%s casual_storefront=%s failures=%s", len(PUBLIC), len(store), len(casual_store), errors)
     finally:
         _refreshing = False
 
@@ -816,6 +856,11 @@ async def refresh_loop():
             await lulu_ingest.run(set(SEED_PRODUCTS), on_done=reload_catalog, concurrency=2)
         except Exception:  # noqa: BLE001
             LOG.exception("Daily Lulu ingestion failed")
+        try:
+            import casual_ingest
+            await casual_ingest.run(on_done=reload_catalog)
+        except Exception:  # noqa: BLE001
+            LOG.exception("Daily Casual Place ingestion failed")
         await refresh_all()
 
 
