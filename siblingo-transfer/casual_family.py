@@ -174,6 +174,8 @@ def product_doc(p, parsed, group_key, occasions):
            "canonical_url": p["canonical_url"], "source_url": p["canonical_url"], "url": p["canonical_url"], "link_verified": True, "price_verified": True,
            "price_checked_at": p.get("checked_at"), "approved": True, "hidden": False, "status": "published", "content_approved": True, "sizing_approved": False,
            "modest": True, "last_verified": now_iso(), "updated_at": now_iso()}
+    if p.get("checked_at"):
+        doc["retailer_check"] = {"status": "verified", "at": p["checked_at"]}
     import size_display
     return size_display.display_product(doc)
 
