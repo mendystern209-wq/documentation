@@ -1370,6 +1370,47 @@ def _catalog_original_price_for_collection_item(item: dict):
         return None
 
 
+# Owner-reviewed visual exactness gate for merchant family groups. A merchant "related" or
+# family tag proves coordination, not exactness: Exact Match stays only where review shows the
+# same recognizable fabric/print/color story across the required pieces without contrasting
+# trims/graphics that make one piece merely coordinate. Unreviewed or visually mixed groups are
+# conservatively publicized as Coordinating rather than overclaiming.
+def _normalized_group_color(value: str) -> str:
+    color = re.sub(r"[^a-z0-9]", "", str(value or "").casefold())
+    return {"rovalblue": "royalblue", "offwhite": "offwhite"}.get(color, color)
+
+
+_LULU_VISUALLY_EXACT_GROUPS = {
+    ("52g35", "palebluedenim"),  # same pale-blue denim cloth across pieces
+    ("52g6", "denim"),  # same striped denim cloth across boy/girl bottoms
+    ("53g70", "grey"),  # same grey plaid fabric across pieces
+    ("54g10", "mint"),  # same mint woven fabric across pieces
+    ("55g2", "deepnavyblack"),  # same polka-dot print across pieces
+    ("55g24", "beigeplaid"),  # same beige plaid fabric across pieces
+    ("55g25", "brown"),  # same brown corduroy across pieces
+    ("55g3", "teal"),  # same teal cloth across pieces
+    ("55g51", "black"),  # same black stretch velvet across pieces
+    ("55g51", "offwhite"),  # same off-white stretch velvet across pieces
+    ("55g51", "royalblue"),  # same royal-blue stretch velvet across pieces
+    ("55g55", "navy"),  # same navy brushed sherpa across pieces
+    ("55g55", "offwhite"),  # same off-white brushed sherpa across pieces
+}
+
+
+def curated_collection_match_type(coll: dict) -> str:
+    raw = _canon_format(coll.get("match_type"))
+    if raw != "exact_match":
+        return raw
+    details = coll.get("evidence_detail") or []
+    tags = {str(d.get("related_tag") or "").strip().casefold() for d in details if isinstance(d, dict)}
+    colors = {_normalized_group_color(d.get("colour") or d.get("colour_display")) for d in details if isinstance(d, dict)}
+    tags.discard("")
+    colors.discard("")
+    if len(tags) == 1 and len(colors) == 1 and (next(iter(tags)), next(iter(colors))) in _LULU_VISUALLY_EXACT_GROUPS:
+        return "exact_match"
+    return "coordinating"
+
+
 def _collection_bargain_metrics(items: list, current_total: float):
     if not items or current_total is None:
         return {}
@@ -1394,6 +1435,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     Approved; coverage states exactly who is / isn't covered. Image is a per-collection collage
     built from the set's own verified product images (never a shared generic hero)."""
     coll = clean(coll)
+    coll["match_type"] = curated_collection_match_type(coll)
     coll["occasions"] = catalog_ingest.occasions_of(coll)
     item_ids = coll.get("item_ids") or []
     items = [pmap[i] for i in item_ids if i in pmap]
@@ -1826,7 +1868,7 @@ async def _collection_view(c: dict, pmap: dict, targets: list, data: "MatchInput
         return None  # only admin-approved collections surface in the finder
     # 3. PRIMARY is a hard filter: Exact Match vs Coordinating (legacy 'complete_collection' reads as coordinating).
     want = _canon_format(data.match_type)
-    coll_fmt = _canon_format(c.get("match_type"))
+    coll_fmt = curated_collection_match_type(c)
     if coll_fmt != want:
         return None
     # Legacy Color Relationship refinement (coordinating only). Never weakens the primary.
@@ -3127,7 +3169,7 @@ def _safe_saved_budget(value) -> Optional[float]:
 
 async def _standout_collection_view(c: dict, pmap: dict, targets: list, budget_type: str = "family", budget_amount: Optional[float] = None, finishing_pieces: Optional[List[str]] = None) -> Optional[dict]:
     data = MatchInput(
-        whom="everyone", occasion=c.get("occasion") or "pajamas", match_type=_canon_format(c.get("match_type")),
+        whom="everyone", occasion=c.get("occasion") or "pajamas", match_type=curated_collection_match_type(c),
         complete_the_look=True, finishing_pieces=finishing_pieces or [], budget_type=budget_type or "family", budget_amount=budget_amount,
     )
     return await _collection_view(c, pmap, targets, data, enforce_budget=False)
@@ -3427,7 +3469,7 @@ def _mk_match_input(f: dict) -> "MatchInput":
 
 async def _why_not(coll: dict, pmap: dict, targets: list, data: "MatchInput") -> dict:
     """Plain-language reason when _collection_view rejected a collection for a saved search."""
-    want, have = _canon_format(data.match_type), _canon_format(coll.get("match_type"))
+    want, have = _canon_format(data.match_type), curated_collection_match_type(coll)
     if want != have:
         return {"reason": "style", "detail": f"This collection is a {have.replace('_', ' ')} set; the saved search asks for {want.replace('_', ' ')}."}
     view = await build_deal_view(clean(coll), pmap, targets)
