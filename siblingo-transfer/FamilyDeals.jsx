@@ -501,7 +501,7 @@ export default function FamilyDeals() {
       )}
 
       <DemoCollectionsGrid onCount={setDemoCount} />
-      {!demoCount && <CollectionsShowcase canUnlock={canUnlock} browseAll={collectionsBrowsingAll} onData={(d) => setCatalogEmpty(d ? d.length === 0 : null)} suppressEmpty={audienceZero || (results && results.results.length === 0)} onCard={(c) => navigate(`/deal/${c.id}`)} occasion={criteria.occasion} season={criteria.season || "all_seasons"} sleepwear={criteria.occasion === "pajamas" ? criteria.sleepwear_style : ""} audience={audienceOf(criteria.whom)} onEdit={scrollToPanel} onReset={resetFilters} summary={<AppliedSummary criteria={criteria} onEdit={scrollToPanel} testid="collections-applied-filters" />} childIds={criteria.child_ids} colors={criteria.colors || []} />}
+      {!demoCount && <CollectionsShowcase canUnlock={canUnlock} browseAll={collectionsBrowsingAll} onData={(d) => setCatalogEmpty(d ? d.length === 0 : null)} suppressEmpty={audienceZero || (results && results.results.length === 0)} onCard={(c) => navigate(`/deal/${c.id}`)} occasion={criteria.occasion} season={criteria.season || "all_seasons"} sleepwear={criteria.occasion === "pajamas" ? criteria.sleepwear_style : ""} audience={audienceOf(criteria.whom)} onEdit={scrollToPanel} onReset={resetFilters} summary={<AppliedSummary criteria={criteria} onEdit={scrollToPanel} testid="collections-applied-filters" />} childIds={criteria.child_ids} colors={criteria.colors || []} brandOnly={criteria.specific_brand && criteria.brand_mode === "only" ? criteria.brands || [] : []} />}
 
       {linkModal && (
         <div className="fixed inset-0 z-[60] bg-ink/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setLinkModal(null)}>
@@ -566,7 +566,7 @@ export function AppliedSummary({ criteria, onEdit, testid }) {
 
 
 // Featured Collections — fed by the ONE shared filter panel above (no duplicate controls, no second state).
-function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmpty, onData, occasion = "all", season = "all_seasons", sleepwear = "", audience = "all", onEdit, onReset, summary, childIds = [], colors = [] }) {
+function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmpty, onData, occasion = "all", season = "all_seasons", sleepwear = "", audience = "all", onEdit, onReset, summary, childIds = [], colors = [], brandOnly = [] }) {
   const { user } = useAuth();
   const [collections, setCollections] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -600,7 +600,13 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
     if (!user) { setFits({}); return; }
     setFits({});
   }, [user]);
+  const strictBrands = (brandOnly || []).map((b) => String(b).trim().toLowerCase()).filter(Boolean);
+  const collectionBrands = (c) => Array.from(new Set((c.items || []).filter((it) => !it.optional).map((it) => String(it.brand || it.retailer || it.merchant || "").trim().toLowerCase()).filter(Boolean)));
   const filtered = collections.filter((c) => {
+    if (strictBrands.length) {
+      const brands = collectionBrands(c);
+      if (!brands.length || brands.some((b) => !strictBrands.includes(b))) return false; // Only means every required main piece, never a partial brand mix
+    }
     if (browseAll) return true;
     if (audience === "boys" && c.whom === "girls") return false;
     if (audience === "girls" && c.whom === "boys") return false;

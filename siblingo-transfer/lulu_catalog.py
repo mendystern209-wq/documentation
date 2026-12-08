@@ -821,6 +821,8 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
 
     def comparison_entry(entry):
         mp, ms, p = entry
+        if not p.get("shopping_ready"):
+            return None  # comparison lanes mean shopper-usable now, not merely merchant stock data
         candidates = [v for v in p["variants"] if
                       v.get("available") is True and positive_price(v.get("price")) and
                       (not wanted or any(merchant_sizes.matches(w, size_filter_key(v["size"])) for w in wanted)) and
