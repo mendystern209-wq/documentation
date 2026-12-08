@@ -20,19 +20,31 @@ def compact_key(value) -> str:
     return re.sub(r"^sizes?(?=\d)", "", key)
 
 
+def semantic_key(value) -> str:
+    """Canonicalize unit spelling without changing the size itself.
+
+    2Y/2yr/2 years are the merchant spelling out the same numeric clothing year size;
+    6M/6MO/6 months are the same month size. This never equates T sizes, shoe sizes,
+    or alpha sizes, and never interpolates between printed labels.
+    """
+    key = compact_key(value)
+    key = re.sub(r"^(\d+(?:\.\d+)?)(?:years|year|yrs|yr|y)$", r"\1", key)
+    return re.sub(r"^(\d+(?:\.\d+)?)(?:months|mo)$", r"\1m", key)
+
+
 def printed_components(label) -> set:
     key = compact_key(label)
     if not key:
         return set()
     parts = [p for p in re.split(r"[/\-–—]", key) if p]
     if len(parts) > 1 and all(_VALID_COMPONENT.match(p) for p in parts):
-        return set(parts)
+        return {semantic_key(p) for p in parts}
     return set()
 
 
 def matches(requested_size, merchant_label) -> bool:
-    requested = compact_key(requested_size)
-    merchant = compact_key(merchant_label)
+    requested = semantic_key(requested_size)
+    merchant = semantic_key(merchant_label)
     return bool(
         requested
         and merchant
