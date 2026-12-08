@@ -93,7 +93,7 @@ def depts(p):
 def candidates(public):
     groups = {}
     for p in public.values():
-        if (p.get("retailer") or "") != BRAND:
+        if (p.get("retailer") or p.get("merchant") or "") != BRAND:
             continue
         parsed = parse_product(p)
         if not all(parsed.get(k) for k in ("story", "form", "colour", "series")):
