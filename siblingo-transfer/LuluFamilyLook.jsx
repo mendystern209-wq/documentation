@@ -67,7 +67,7 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       {!r.items.length&&<p className="text-sm text-ink-soft">No clothing selected yet. Browse below and add an exact size for this child.</p>}
       {r.items.length>0&&<div data-testid={`family-cart-worn-layout-${r.id}`}>
         <OutfitComposition
-          items={r.items.map((item,index)=>{const current=find(item);return {key:`${item.variant_id}-${index}`,name:item.title,category:item.title,image_url:item.image_url,size:current?.size || item.size,price:(current?.price_cents ?? item.price_cents)/100,retailer:item.retailer || "Lulu Kids Clothing",kind:"clothing",cartIndex:index};})}
+          items={r.items.map((item,index)=>{const current=find(item);return {key:`${item.variant_id}-${index}`,name:item.title,category:item.category || item.title,image_url:item.image_url,size:current?.size || item.size,price:(current?.price_cents ?? item.price_cents)/100,retailer:item.retailer || "Lulu Kids Clothing",kind:"clothing",cartIndex:index};})}
           onRemove={(piece)=>remove(r.id,piece.cartIndex)}
           showDetails
         />
