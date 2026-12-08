@@ -13,6 +13,7 @@ import { Editable } from "../components/Editable";
 import { AFFILIATE_DISCLOSURE as DISCLOSURE, PRELAUNCH_FREE } from "../lib/siteConfig";
 import { useAuth } from "../context/AuthContext";
 import { FamilyFilterPanel, Pill, WHOM, OCCASIONS, SEASONS, SLEEPWEAR, SLEEPWEAR_RULE, DEFAULT_CRITERIA, occasionsOf, withOccasions, occasionsLabel } from "../components/FamilyFilterPanel";
+import { clearFamilySharedFilters, persistFamilySharedFilters, sharedFamilyPatch } from "../lib/sharedShopperFilters";
 
 const isGirl = (c) => (c.type || "").includes("girl");
 const isBoy = (c) => (c.type || "").includes("boy");
@@ -55,7 +56,20 @@ export default function FamilyDeals() {
   const saveGuestFamily = (g) => { setGuestFamily(g); writeGuestFamily(g); };
   const fam = user ? family : guestFamily; // guests browse with device-only children; a signed-in family is never overwritten by guest entries
   const [famLoaded, setFamLoaded] = useState(false);
-  const [criteria, setCriteria] = useState(() => { const u = readUrl(); return { ...DEFAULT_CRITERIA, whom: location.state?.whom || u.whom || "kids_only", ...withOccasions(occasionsOf({ occasion: u.occasion || "weekday" })), season: u.season || "all_seasons", sleepwear_style: u.sleepwear_style || "" }; });
+  const [criteria, setCriteria] = useState(() => {
+    const u = readUrl();
+    const shared = sharedFamilyPatch();
+    const occasion = u.occasion || shared.occasion || "weekday";
+    return {
+      ...DEFAULT_CRITERIA,
+      whom: location.state?.whom || u.whom || "kids_only",
+      ...withOccasions(occasionsOf({ occasion })),
+      season: u.season || shared.season || "all_seasons",
+      sleepwear_style: u.sleepwear_style || "",
+      ...(shared.colors?.length ? { colors: shared.colors } : {}),
+      ...(shared.store ? { specific_brand: true, brands: [shared.store], brand_mode: "only" } : {}),
+    };
+  });
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -104,6 +118,10 @@ export default function FamilyDeals() {
   const audienceZero = !!(fam && (fam.children || []).length > 0 &&
     (criteria.whom === "pick" ? criteria.child_ids.length === 0 : eligibleKids.length === 0));
 
+  useEffect(() => {
+    persistFamilySharedFilters(criteria, occasionsOf(criteria));
+  }, [criteria.occasion, criteria.season, criteria.specific_brand, criteria.brand_mode, JSON.stringify(criteria.brands || []), JSON.stringify(criteria.colors || [])]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // One shared filter state drives the finder AND the Featured Collections list; URL mirrors it for deep links/Back.
   const skipPush = React.useRef(true);
   useEffect(() => {
@@ -123,7 +141,7 @@ export default function FamilyDeals() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const resetFilters = () => { setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Weekday · All seasons · Any brand · no budget."); };
+  const resetFilters = () => { clearFamilySharedFilters(); setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Weekday · All seasons · Any brand · no budget."); };
   const scrollToPanel = () => document.getElementById("family-filter-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const build = async () => {

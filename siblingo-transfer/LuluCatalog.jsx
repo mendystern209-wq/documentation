@@ -6,10 +6,12 @@ import LuluFamilyLook, {loadFamilyLook} from "./LuluFamilyLook";
 import { ListingBuilderTray, AccessoriesPanel, useBuilder } from "../components/ListingBuilderTray";
 import { addItem, itemFromCatalog } from "../lib/listingBuilder";
 import { OutfitComposition } from "../components/OutfitComposition";
+import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, patchSharedShopperFilters } from "../lib/sharedShopperFilters";
 
 const OCCASIONS = { weekday: "Weekday", school: "School", shabbos: "Shabbos", yom_tov: "Yom Tov", at_home: "At home", layering: "Layering" };
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const field = "w-full rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
+const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" };
 const compactField = "w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 function hslToHex(h, s, l) {
   h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
@@ -334,11 +336,11 @@ function ProductDetailsModal({ product, onClose }) {
             </section>
             <section className="rounded-2xl border border-line p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">Exact merchant sizes</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">No verified size chart attached.</span>}</div>
-              {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}
+              {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}{product.external_partner && <p className="mt-1 text-xs font-semibold text-ink-soft" data-testid="partner-catalog-evidence">Latest partner catalog evidence from {product.retailer}; final price and stock are confirmed by the retailer.</p>}
               <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
                 <table className="w-full text-sm">
                   <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th></tr></thead>
-                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">The merchant does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
+                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">The merchant does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? (product.external_partner ? "Available in the latest partner catalog" : "Available when last checked") : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
                 </table>
               </div>
               <p className="mt-2 text-xs text-ink-soft">The retailer confirms final price, stock, tax and shipping at checkout. Parents choose the final size.</p>
@@ -478,7 +480,7 @@ export function CatalogSectionTree({ tree, selected, onSelect }) {
 
 export default function LuluCatalog() {
   const [searchParams] = useSearchParams();
-  const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" });
+  const [filters, setFilters] = useState(() => ({ ...CATALOG_FILTER_DEFAULTS, ...catalogSharedPatch() }));
   const [look,setLook] = useState(loadFamilyLook);
   const [target,setTarget] = useState(()=>look[0].id);
   const [lookOpen,setLookOpen] = useState(false);
@@ -567,6 +569,7 @@ export default function LuluCatalog() {
   const [onlySaved, setOnlySaved] = useState(false);
   const [retry, setRetry] = useState(0);
   const update = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setPage(1); };
+  useEffect(() => { patchSharedShopperFilters(catalogSharedSnapshot(filters)); }, [filters]);
   useEffect(() => {
     const keys = ["q", "size", "lane", "section_world", "subcategory", "colors", "category", "store", "occasion"];
     const patch = {};
@@ -645,7 +648,7 @@ export default function LuluCatalog() {
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
         <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Marked available in the selected size</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
-        <button onClick={() => { setFilters({ q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" }); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
+        <button onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? "Loading clothing…" : countLabel(data)}{data?.refreshing && " · Updating availability…"}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>Refresh catalog</button></div>

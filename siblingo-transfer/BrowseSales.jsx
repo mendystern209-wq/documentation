@@ -3,6 +3,7 @@ import { Tag, ExternalLink, Search, SlidersHorizontal } from "lucide-react";
 import FindMeTabs from "../components/FindMeTabs";
 import api from "../lib/apiClient";
 import { CatalogSectionTree } from "./LuluCatalog";
+import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, patchSharedShopperFilters } from "../lib/sharedShopperFilters";
 
 const money = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
@@ -144,13 +145,14 @@ const blank = { q: "", occasion: "", department: "", category: "", season: "", l
 
 export default function BrowseSales() {
   const [d, setD] = useState(null);
-  const [filters, setFilters] = useState(blank);
+  const [filters, setFilters] = useState(() => ({ ...blank, ...catalogSharedPatch(undefined, "sale") }));
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
   const [page, setPage] = useState(1);
   const update = (key, value) => { setPage(1); setFilters((f) => ({ ...f, [key]: value })); };
 
+  useEffect(() => { patchSharedShopperFilters(catalogSharedSnapshot(filters)); }, [filters]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -189,7 +191,7 @@ export default function BrowseSales() {
           <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={(e) => update("in_stock", e.target.checked)} />Only sizes marked available</label>
           <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-compare"><input type="checkbox" checked={filters.compare} onChange={(e) => update("compare", e.target.checked)} />Compare cheapest vs biggest bargain</label>
           <p className="text-xs text-ink-soft">No filter or color selected means all verified sale items are shown.</p>
-          <button type="button" onClick={() => { setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
+          <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
         </div>
       </section>}
 
