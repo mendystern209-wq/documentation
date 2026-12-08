@@ -3159,6 +3159,16 @@ async def run_standout_find_digests(force: bool = False) -> dict:
 
 
 
+def _match_budget_amount(v):
+    """Blank/invalid saved-search budget input means no budget, never a server error."""
+    if v in (None, ""):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def _mk_match_input(f: dict) -> "MatchInput":
     return MatchInput(
         whom=f.get("whom") or "everyone", child_ids=f.get("child_ids") or [],
@@ -3168,7 +3178,7 @@ def _mk_match_input(f: dict) -> "MatchInput":
         specific_brand=bool(f.get("specific_brand")), brands=f.get("brands") or [], brand_mode=f.get("brand_mode") or "prefer",
         color_relationship=bool(f.get("color_relationship")), complete_the_look=bool(f.get("complete_the_look")),
         finishing_pieces=f.get("finishing_pieces") or [],
-        budget_type=f.get("budget_type") or "family", budget_amount=f.get("budget_amount"),
+        budget_type=f.get("budget_type") or "family", budget_amount=_match_budget_amount(f.get("budget_amount")),
     )
 
 
