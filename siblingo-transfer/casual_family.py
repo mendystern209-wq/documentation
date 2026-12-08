@@ -5,8 +5,10 @@ Trim rugby and sweatshirt" tied to one story/colour/style series, or (2) the mer
 `family` tag plus related FB garment-prefix/family-series codes in one exact merchant colour.
 This does not infer coordination from colour alone and does not use Siblingo taste labels.
 Occasions are copied only from explicit merchant phrases such as "everyday", "school",
-"Shabbos" or "Yom Tov" in the exact family's own descriptions; family-tag groups may remain
-occasion-neutral until the merchant confirms occasion wording.
+"Shabbos" or "Yom Tov" in the exact family's own descriptions. For FB family-tag groups, the
+merchant directly confirmed on 2026-12-08 that F means Fall, B means Sports/weekday, and that
+all or most weekday pieces are family coordinating; those groups may therefore carry weekday
+occasion evidence even when individual descriptions are silent.
 """
 import logging
 import re
@@ -217,6 +219,10 @@ def candidates(public):
         if len(products) < 2 or len(forms) < 2:
             continue
         occasions = sorted({o for p in products for o in explicit_occasions(p.get("description"))})
+        if family_tag_group and "weekday" not in occasions:
+            # Direct merchant confirmation (2026-12-08): F means Fall and B means Sports/weekday.
+            occasions.append("weekday")
+            occasions.sort()
         if not family_tag_group and not occasions:
             continue
         label_story = " ".join(w.upper() if len(w) <= 2 else w.title() for w in story.split())
@@ -225,14 +231,16 @@ def candidates(public):
         details = [{"handle": p["handle"], "code": x["code"], "form": x["form"], "departments": sorted(depts(p)), "colour": x["colour"],
                     "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")),
                     "family_tag_evidence": bool(x.get("family_tag")), "merchant_tag_evidence": ["family"] if x.get("family_tag") else [],
+                    "merchant_structure_evidence": "FB confirmed by merchant 2026-12-08: F=Fall; B=Sports/weekday; family pieces coordinate" if x.get("family_tag") else "",
                     "named_in_group_evidence": linked_lookup[p["handle"]]["named_in_group_evidence"], "match_text": match_sentence(p.get("description"))}
                    for p, x in rows]
         codes = ", ".join(x["code"] for _, x in rows if x["code"])
         if family_tag_group:
             evidence = (f"The merchant's own tags mark these pieces as 'family'; shared FB family series {series} "
-                        f"({codes}) and one merchant colourway: {label_colour}.")
+                        f"({codes}) and one merchant colourway: {label_colour}. The merchant confirmed FB means Fall Sports/weekday family coordination.")
             method = "merchant_explicit_family_tag"
             points = ["The Casual Place merchant tags explicitly mark these pieces as family.",
+                      "The merchant confirmed FB means Fall Sports/weekday and family coordination.",
                       f"Related FB style codes share merchant family series {series}.",
                       f"One merchant colourway across the set: {label_colour}.",
                       "Different garment forms let brothers and sisters wear the same fabric story without pretending they are the same garment."]
