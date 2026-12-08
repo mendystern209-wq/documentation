@@ -129,11 +129,12 @@ def exact_variant(product, size):
 
 
 async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3, limit=12):
-    if exclude_retailer and "lulu kids" in exclude_retailer.casefold():
-        return []
+    excluded = exclude_retailer.casefold().strip()
     base_rows = []
     for handle in SHOPPABLE:
         product = public_product(handle)
+        if excluded and excluded in (product.get("retailer") or "").casefold():
+            continue
         variant = exact_variant(product, size)
         if not variant:
             continue
@@ -169,8 +170,8 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
             continue
         available = variant.get("available")
         rows.append({
-            "merchant": "Lulu Kids Clothing",
-            "brand": "Lulu Kids Clothing",
+            "merchant": product.get("retailer") or source.get("merchant") or "Lulu Kids Clothing",
+            "brand": product.get("retailer") or source.get("merchant") or "Lulu Kids Clothing",
             "title": product["title"],
             "size_label": variant.get("size"),
             "price": float_price(variant.get("price")),
@@ -183,7 +184,7 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
             "match_strength": match_strength(candidate["score"]),
             "match_score": round(candidate["score"], 3),
             "checked_at": product.get("checked_at") if product.get("stock_verified") else None,
-            "note": "Exact size label. Availability is checked live when possible; checkout stays with the merchant.",
+            "note": "Exact merchant size label. The merchant confirms final price and availability at checkout; parents choose the final size.",
         })
     return rows
 

@@ -338,7 +338,7 @@ function ProductDetailsModal({ product, onClose }) {
               <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
                 <table className="w-full text-sm">
                   <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th></tr></thead>
-                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">Lulu does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
+                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">The merchant does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
                 </table>
               </div>
               <p className="mt-2 text-xs text-ink-soft">The retailer confirms final price, stock, tax and shipping at checkout. Parents choose the final size.</p>
@@ -364,7 +364,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   const variant = p.variants.find(v => v.id === selected);
   const shoppingReady = p.shopping_ready !== false;
   const availabilityCheckable = shoppingReady && p.availability_checkable !== false;
-  const limitation = p.unavailable_reason || "Lulu does not provide enough exact product information for Siblingo to check this item.";
+  const limitation = p.unavailable_reason || `${p.retailer || "The merchant"} does not provide enough exact product information for Siblingo to check this item.`;
   async function verify() {
     if (!availabilityCheckable) { setUnavailableOpen(true); setError(""); setNotice(""); return; }
     if (!variant) { setError("Choose a size so we can check availability for you."); setNotice(""); return; }
@@ -400,7 +400,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
         </select>
         {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />Guide</a>}
       </div>
-      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent("Lulu Kids")}`}>Find this size at other stores</Link></>}</p>}
+      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent(p.retailer || "Lulu Kids Clothing")}`}>Find this size at other stores</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
           <button type="button" disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add ${p.title} to ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Add to cart</button>
@@ -416,7 +416,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
       <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-lift" onClick={(e) => e.stopPropagation()} data-testid={`unavailable-popup-${p.handle}`}>
         <h3 className="font-heading text-lg font-black text-ink">Not available</h3>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">{limitation}</p>
-        <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.canonical_url} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at Lulu</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
+        <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.canonical_url} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at {p.retailer || "the store"}</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
       </div>
     </div>}
     {detailsOpen && <ProductDetailsModal product={p} onClose={() => setDetailsOpen(false)} />}
@@ -451,7 +451,7 @@ export default function LuluCatalog() {
     else if(look.flatMap(r=>r.items).length>=40) msg="Your family cart can hold up to 40 items.";
     else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already in this child’s family cart.";
     else {
-      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100)}]}:r));
+      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100),retailer:product.retailer || "Lulu Kids Clothing"}]}:r));
       msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your cart"}.`;
     }
     setLookNotice(msg);

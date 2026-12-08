@@ -43,14 +43,21 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
   const ready = fresh && quote.all_available && !changed && rows.every(r=>r.items.length>0);
   const limit = /^\d+(\.\d{1,2})?$/.test(budget) ? Math.round(Number(budget)*100) : null;
   const total = quote?.total_cents;
-  const luluCartUrl = (() => {
-    const quantities = {};
+  const storeCarts = (() => {
+    const hosts = {"Lulu Kids Clothing": "https://www.lulukidsclothing.com", "Lulu Kids": "https://www.lulukidsclothing.com", "The Casual Place": "https://thecasualplace.com"};
+    const grouped = {};
     for (const item of items) {
+      const retailer = item.retailer || "Lulu Kids Clothing";
       const id = String(item.variant_id || "").match(/(\d+)$/)?.[1];
-      if (id) quantities[id] = (quantities[id] || 0) + 1;
+      if (!id || !hosts[retailer]) continue;
+      grouped[retailer] = grouped[retailer] || { retailer, host: hosts[retailer], quantities: {}, count: 0 };
+      grouped[retailer].quantities[id] = (grouped[retailer].quantities[id] || 0) + 1;
+      grouped[retailer].count += 1;
     }
-    const lines = Object.entries(quantities).map(([id, qty]) => `${id}:${qty}`).join(",");
-    return lines ? `https://www.lulukidsclothing.com/cart/${lines}` : "";
+    return Object.values(grouped).map((cart) => {
+      const lines = Object.entries(cart.quantities).map(([id, qty]) => `${id}:${qty}`).join(",");
+      return { ...cart, url: lines ? `${cart.host}/cart/${lines}` : "" };
+    }).filter((cart) => cart.url);
   })();
   const remove = (row,index) => setRows(rows.map(r=>r.id===row?{...r,items:r.items.filter((_,i)=>i!==index)}:r));
   return <section aria-label="Family outfit builder" className="border border-line rounded-3xl bg-white p-5 md:p-7 mb-7 space-y-5">
@@ -60,7 +67,7 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       {!r.items.length&&<p className="text-sm text-ink-soft">No clothing selected yet. Browse below and add an exact size for this child.</p>}
       {r.items.length>0&&<div data-testid={`family-cart-worn-layout-${r.id}`}>
         <OutfitComposition
-          items={r.items.map((item,index)=>{const current=find(item);return {key:`${item.variant_id}-${index}`,name:item.title,category:item.title,image_url:item.image_url,size:current?.size || item.size,price:(current?.price_cents ?? item.price_cents)/100,retailer:"Lulu Kids",kind:"clothing",cartIndex:index};})}
+          items={r.items.map((item,index)=>{const current=find(item);return {key:`${item.variant_id}-${index}`,name:item.title,category:item.title,image_url:item.image_url,size:current?.size || item.size,price:(current?.price_cents ?? item.price_cents)/100,retailer:item.retailer || "Lulu Kids Clothing",kind:"clothing",cartIndex:index};})}
           onRemove={(piece)=>remove(r.id,piece.cartIndex)}
           showDetails
         />
@@ -70,11 +77,11 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       </div>}
       <div className="bg-blush rounded-xl p-3 text-sm"><strong>Complete the look</strong><p className="mt-1">Add a cardigan, vest or other layer from the catalog.</p><button className="underline min-h-11" onClick={()=>{setTarget(r.id);onBrowse("Cardigans");}}>Browse layers for {r.label || "this child"}</button><p className="text-ink-soft" data-testid="family-look-finishing-note">Finishing pieces (socks, shoe socks, hats and hair accessories from PatPat, each sold by that store) are added in the head-to-toe listing builder — press <strong>Build boutique listing</strong> on a garment, then <strong>Finishing pieces</strong>. They are not included in this total.</p></div>
     </div>)}
-    <div aria-live="polite" className="bg-blush border border-line rounded-2xl p-4 space-y-2"><h3 className="font-bold">Selected clothing total: {total!=null?money(total):items.length?"Recheck to confirm":"$0.00"}</h3><p className="text-sm">{busy?"Rechecking prices and stock…":!items.length?"Add clothing to start your family cart.":!fresh?"Recheck your saved items to confirm current prices and availability.":changed?"Review and accept the changed prices before using this total.":!ready?"Your cart needs attention: add clothing for each child and replace any unavailable items.":limit===null?"Your selected clothing was available when checked.":total<=limit?`${money(limit-total)} left in your clothing budget.`:`${money(total-limit)} above your clothing budget.`}</p><p className="text-xs text-ink-soft">Clothing only. Tax, shipping and unlisted accessories are not included. Stock can change; final checkout stays with the merchant.</p>{quote&&<p className="text-xs text-ink-soft">Checked {new Date(quote.checked_at).toLocaleString()}</p>}
+    <div aria-live="polite" className="bg-blush border border-line rounded-2xl p-4 space-y-2"><h3 className="font-bold">Selected clothing total: {total!=null?money(total):items.length?"Recheck to confirm":"$0.00"}</h3><p className="text-sm">{busy?"Rechecking prices and stock…":!items.length?"Add clothing to start your family cart.":!fresh?"Recheck your saved items to confirm current prices and availability.":changed?"Review and accept the changed prices before using this total.":!ready?"Your cart needs attention: add clothing for each child and replace any unavailable items.":limit===null?"Your selected clothing was available when checked.":total<=limit?`${money(limit-total)} left in your clothing budget.`:`${money(total-limit)} above your clothing budget.`}</p><p className="text-xs text-ink-soft">Clothing only. Tax, shipping and unlisted accessories are not included. Stock can change; final checkout stays with each merchant. Items from different stores open in separate store carts.</p>{quote&&<p className="text-xs text-ink-soft">Checked {new Date(quote.checked_at).toLocaleString()}</p>}
       {changed&&<button className="underline min-h-11" onClick={()=>setRows(rows.map(r=>({...r,items:r.items.map(i=>({...i,price_cents:find(i)?.price_cents ?? i.price_cents}))})))}>Accept the displayed updated prices</button>}
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button disabled={!items.length || busy} className="underline min-h-11 disabled:opacity-40" onClick={()=>setRetry(n=>n+1)}>Recheck all selected items</button>
-        {items.length>0 && (ready && luluCartUrl ? <a href={luluCartUrl} target="_blank" rel="noreferrer" data-testid="family-cart-store-checkout" className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft">Open Lulu cart with {items.length} item{items.length === 1 ? "" : "s"}</a> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
+        {items.length>0 && (ready && storeCarts.length ? <span className="flex flex-wrap items-center gap-2" data-testid="family-cart-store-checkouts">{storeCarts.map((cart) => <a key={cart.retailer} href={cart.url} target="_blank" rel="noreferrer" data-testid={`family-cart-store-checkout-${cart.retailer}`} className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft">Open {cart.retailer} cart · {cart.count} item{cart.count === 1 ? "" : "s"}</a>)}</span> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
       </div>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </div>
