@@ -1141,7 +1141,7 @@ def _size_row_catalog_category(value: str) -> str:
 
 
 def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
-    """Parent-entered size evidence, ordered exact-brand/category rows before universal legacy rows.
+    """Parent-entered size evidence. Exact brand/category rows take precedence over universal legacy rows.
     A size saved for another brand, a chart-reference row, or a different garment family never counts."""
     vals_exact, vals_universal = [], []
 
@@ -1181,7 +1181,7 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
         direct_keys.extend(["top_size", "bottom_size", "dress_size", "shoe_size"])
     for key in direct_keys:
         add(vals_universal, child.get(key))
-    return vals_exact + vals_universal
+    return vals_exact if vals_exact else vals_universal
 
 
 def _age_eligible(child: dict, item: dict) -> bool:
