@@ -1158,10 +1158,10 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
             continue  # chart-reference rows are comparison evidence only, never what the child wears
         size = (bs or {}).get("size")
         row_brand = _brand_match_key((bs or {}).get("brand") or "")
-        if item and row_brand and item_brand and row_brand != item_brand:
+        if item and row_brand and (not item_brand or row_brand != item_brand):
             continue
         row_cat = _size_row_catalog_category((bs or {}).get("clothing_type") or "")
-        if item and row_cat and item_cat and row_cat != item_cat:
+        if item and row_cat and (not item_cat or row_cat != item_cat):
             continue
         if item and row_brand and item_brand and row_brand == item_brand:
             add(vals_exact, size)
