@@ -12,7 +12,12 @@ _VALID_COMPONENT = re.compile(
 
 
 def compact_key(value) -> str:
-    return re.sub(r"\s+", "", str(value or "").strip().lower())
+    raw = str(value or "").strip().lower()
+    # Some merchants redundantly store the option name inside the option value (“Size 3”).
+    # The numeral/word after that marker is still the exact printed size component; stripping only the marker is not conversion.
+    raw = re.sub(r"^sizes?\s+", "", raw)
+    key = re.sub(r"\s+", "", raw)
+    return re.sub(r"^sizes?(?=\d)", "", key)
 
 
 def printed_components(label) -> set:
