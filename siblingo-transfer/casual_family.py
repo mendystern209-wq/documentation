@@ -1,11 +1,12 @@
-"""The Casual Place exact-family candidates from explicit merchant matching prose.
+"""The Casual Place exact-family candidates from explicit merchant evidence.
 
-Only a narrow factual pattern qualifies: one shared story name, one exact merchant colour,
-matching FB/FT style-series suffixes, at least two different main garment forms, and explicit
-merchant prose such as "matches the Double Trim rugby and sweatshirt". This does not infer
-coordination from colour alone and does not use Siblingo taste labels. Occasions are copied only
-from explicit merchant phrases such as "everyday", "school", "Shabbos" or "Yom Tov" in the exact
-family's own descriptions.
+Two narrow factual patterns qualify: (1) explicit matching prose such as "matches the Double
+Trim rugby and sweatshirt" tied to one story/colour/style series, or (2) the merchant's own
+`family` tag plus related FB garment-prefix/family-series codes in one exact merchant colour.
+This does not infer coordination from colour alone and does not use Siblingo taste labels.
+Occasions are copied only from explicit merchant phrases such as "everyday", "school",
+"Shabbos" or "Yom Tov" in the exact family's own descriptions; family-tag groups may remain
+occasion-neutral until the merchant confirms occasion wording.
 """
 import logging
 import re
@@ -20,7 +21,7 @@ BRAND = "The Casual Place"
 NS = uuid.UUID("7d9749bb-e711-4c79-ae14-b8f232ec63c7")
 
 DEPTS = ("Baby", "Boys", "Girls", "Kids", "Teens", "Children")
-MAIN_FORMS = {"dress", "rugby", "sweatshirt", "shirt", "blouse", "top", "sweater", "cardigan", "overall", "romper", "jumper", "blazer", "vest", "pants"}
+MAIN_FORMS = {"dress", "rugby", "sweatshirt", "shirt", "blouse", "top", "sweater", "cardigan", "overall", "romper", "jumper", "blazer", "vest", "pants", "polo", "set"}
 TAIL_NOISE = MAIN_FORMS | {
     "girls", "boys", "girl", "boy", "kids", "kid", "baby", "toddler", "toddlers", "children",
     "crew", "crewneck", "long", "sleeve", "button", "down", "pc", "piece", "set", "styles", "style", "family", "2",
@@ -36,6 +37,7 @@ FORM_EVIDENCE = {
     "sweater": r"\bsweater(?:s)?\b", "cardigan": r"\bcardigan(?:s)?\b",
     "overall": r"\b(?:overall(?:s)?|shortall(?:s)?)\b", "romper": r"\bromper(?:s)?\b", "jumper": r"\bjumper(?:s)?\b",
     "blazer": r"\bblazer(?:s)?\b", "vest": r"\bvest(?:s)?\b", "pants": r"\b(?:pants|trousers)\b",
+    "polo": r"\bpolo(?:s)?\b", "set": r"\b(?:2\s*pc\.?\s*)?sets?\b",
 }
 
 
@@ -46,7 +48,19 @@ def form_named_in_evidence(form, evidence_text):
 COLOUR_DISPLAY = {
     "crm": "Cream", "cream": "Cream", "denim": "Denim", "black": "Black", "green": "Green", "rust": "Rust",
     "navy": "Navy", "white": "White", "grey": "Grey", "gray": "Gray", "oatml": "Oatmeal", "icebl": "Ice Blue",
+    "brgnd": "Burgundy", "gold": "Gold", "olive": "Olive", "mustd": "Mustard", "blued": "Blue Denim", "bkdnm": "Black Denim",
+    "bluws": "Blue Wash", "blkws": "Black Wash", "camel": "Camel", "wine": "Wine", "blkcf": "Black Coffee", "nvbrn": "Navy/Brown", "ryblu": "Royal Blue",
 }
+
+FAMILY_CODE_PREFIXES = ("39", "31", "30", "24", "23", "21", "11")
+
+
+def family_series(code):
+    digits = re.sub(r"\D", "", code or "")
+    for prefix in FAMILY_CODE_PREFIXES:
+        if digits.startswith(prefix) and len(digits) > len(prefix):
+            return digits[len(prefix):]
+    return digits[-2:] if len(digits) >= 2 else ""
 
 
 def now_iso():
@@ -70,7 +84,9 @@ def parse_product(p):
     code_match = CODE.search(title)
     code = code_match.group(1).upper() if code_match else ""
     digits = re.sub(r"\D", "", code)
-    series = digits[-2:] if len(digits) >= 2 else ""
+    series = family_series(code) if code.upper().startswith("FB") else (digits[-2:] if len(digits) >= 2 else "")
+    merchant_tags = [str(t).strip().casefold() for t in (p.get("merchant_tags") or [])]
+    family_tag = "family" in merchant_tags and code.upper().startswith("FB")
     colour = ""
     colour_source = ""
     for v in p.get("variants") or []:
@@ -82,7 +98,7 @@ def parse_product(p):
         colour = CODE.sub("", suffix).strip().lower()
         colour_source = "merchant_title_suffix" if colour else ""
     colour = re.sub(r"\s+", " ", colour).strip()
-    return {"story": story, "form": form, "colour": colour, "colour_source": colour_source, "series": series, "code": code}
+    return {"story": story, "form": form, "colour": colour, "colour_source": colour_source, "series": series, "code": code, "family_tag": family_tag}
 
 
 def display_colour(colour):
@@ -128,6 +144,28 @@ def depts(p):
     return {d for d in (p.get("departments") or []) if d in DEPTS}
 
 
+def _title_token_row(p):
+    base = TITLE_SPLIT.split(p.get("title") or "", 1)[0]
+    tokens = []
+    for tok in _tokens(base):
+        if tok == "stonewash":
+            tokens.extend(["stone", "wash"])
+        else:
+            tokens.append(tok)
+    return tokens
+
+
+def _common_story(rows):
+    token_rows = [_title_token_row(p) for p, _ in rows]
+    if not token_rows:
+        return ""
+    first, rest = token_rows[0], token_rows[1:]
+    common = [tok for tok in first if all(tok in row for row in rest)]
+    noise = TAIL_NOISE | {"2pc", "suspender"}
+    common = [tok for tok in common if tok not in noise]
+    return " ".join(common)
+
+
 def candidates(public):
     groups = {}
     for p in public.values():
@@ -136,52 +174,81 @@ def candidates(public):
         if not any(v.get("available") for v in p.get("variants") or []):
             continue  # a totally unavailable piece cannot cover any child in a shoppable family result
         parsed = parse_product(p)
-        if not all(parsed.get(k) for k in ("story", "form", "colour", "series")):
+        if not all(parsed.get(k) for k in ("form", "colour", "series")):
             continue
-        key = (parsed["story"], parsed["colour"], parsed["series"])
+        if parsed.get("family_tag"):
+            key = ("merchant-family-tag", parsed["series"], parsed["colour"])
+        else:
+            if not parsed.get("story"):
+                continue
+            key = ("match-prose", parsed["story"], parsed["colour"], parsed["series"])
         groups.setdefault(key, []).append((p, parsed))
 
     out = []
-    for (story, colour, series), all_rows in sorted(groups.items()):
+    for key, all_rows in sorted(groups.items()):
+        family_tag_group = key[0] == "merchant-family-tag"
         all_products = [p for p, _ in all_rows]
-        evidence_rows = [p for p in all_products if MATCH_PROSE.search(p.get("description") or "")]
-        if len(all_rows) < 2 or not evidence_rows:
-            continue
-        # Require the explicit matching evidence to name the same story; this blocks unrelated
-        # same-suffix garments from joining merely because a generic word such as "plaid" appears.
-        story_hit = any(story.split()[0] in (p.get("description") or "").casefold() for p in evidence_rows)
-        if not story_hit:
-            continue
-        evidence_text = " ".join((p.get("description") or "") for p in evidence_rows).casefold()
-        linked_rows = [(p, x, bool(MATCH_PROSE.search(p.get("description") or "")), form_named_in_evidence(x["form"], evidence_text))
-                       for p, x in all_rows]
-        rows = [(p, x) for p, x, own, named in linked_rows if own or named]
+        linked_rows = []
+        if family_tag_group:
+            story = _common_story(all_rows)
+            colour = key[2]
+            series = key[1]
+            rows = [(p, x) for p, x in all_rows if x.get("family_tag")]
+            if not story or len(rows) != len(all_rows):
+                continue
+            linked_rows = [(p, x, False, True) for p, x in rows]
+        else:
+            _, story, colour, series = key
+            evidence_rows = [p for p in all_products if MATCH_PROSE.search(p.get("description") or "")]
+            if len(all_rows) < 2 or not evidence_rows:
+                continue
+            # Require the explicit matching evidence to name the same story; this blocks unrelated
+            # same-suffix garments from joining merely because a generic word such as "plaid" appears.
+            story_hit = any(story.split()[0] in (p.get("description") or "").casefold() for p in evidence_rows)
+            if not story_hit:
+                continue
+            evidence_text = " ".join((p.get("description") or "") for p in evidence_rows).casefold()
+            linked_rows = [(p, x, bool(MATCH_PROSE.search(p.get("description") or "")), form_named_in_evidence(x["form"], evidence_text))
+                           for p, x in all_rows]
+            rows = [(p, x) for p, x, own, named in linked_rows if own or named]
+
         forms = {x["form"] for _, x in rows}
         products = [p for p, _ in rows]
         if len(products) < 2 or len(forms) < 2:
             continue
         occasions = sorted({o for p in products for o in explicit_occasions(p.get("description"))})
-        if not occasions:
+        if not family_tag_group and not occasions:
             continue
         label_story = " ".join(w.upper() if len(w) <= 2 else w.title() for w in story.split())
         label_colour = display_colour(colour)
         linked_lookup = {p["handle"]: {"own_match_prose": own, "named_in_group_evidence": named} for p, x, own, named in linked_rows}
         details = [{"handle": p["handle"], "code": x["code"], "form": x["form"], "departments": sorted(depts(p)), "colour": x["colour"],
                     "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")),
+                    "family_tag_evidence": bool(x.get("family_tag")),
                     "named_in_group_evidence": linked_lookup[p["handle"]]["named_in_group_evidence"], "match_text": match_sentence(p.get("description"))}
                    for p, x in rows]
         codes = ", ".join(x["code"] for _, x in rows if x["code"])
-        evidence = (f"The merchant's own descriptions say these pieces match; shared story '{label_story}', colour {label_colour}, "
-                    f"and related style-series suffix {series} ({codes}).")
-        why = {"headline": "Why these go together",
-               "points": ["The Casual Place descriptions explicitly say these pieces match.",
-                          f"One merchant colourway across the set: {label_colour}.",
-                          "Different garment forms let brothers and sisters wear the same fabric story without pretending they are the same garment."]}
-        out.append({"key": "|".join((story, colour, series)), "name": f"{label_story} — {label_colour} family set", "match_type": "exact_match",
+        if family_tag_group:
+            evidence = (f"The merchant's own tags mark these pieces as 'family'; shared FB family series {series} "
+                        f"({codes}) and one merchant colourway: {label_colour}.")
+            method = "merchant_explicit_family_tag"
+            points = ["The Casual Place merchant tags explicitly mark these pieces as family.",
+                      f"Related FB style codes share merchant family series {series}.",
+                      f"One merchant colourway across the set: {label_colour}.",
+                      "Different garment forms let brothers and sisters wear the same fabric story without pretending they are the same garment."]
+        else:
+            evidence = (f"The merchant's own descriptions say these pieces match; shared story '{label_story}', colour {label_colour}, "
+                        f"and related style-series suffix {series} ({codes}).")
+            method = "merchant_explicit_match_prose"
+            points = ["The Casual Place descriptions explicitly say these pieces match.",
+                      f"One merchant colourway across the set: {label_colour}.",
+                      "Different garment forms let brothers and sisters wear the same fabric story without pretending they are the same garment."]
+        why = {"headline": "Why these go together", "points": points}
+        group_key = "|".join(str(x) for x in key)
+        out.append({"key": group_key, "name": f"{label_story} — {label_colour} family set", "match_type": "exact_match",
                     "departments": sorted(set().union(*(depts(p) for p in products))), "occasions": occasions, "why_together": why,
-                    "evidence": evidence, "handles": sorted(p["handle"] for p in products), "evidence_detail": details, "rows": rows})
+                    "coordination_method": method, "evidence": evidence, "handles": sorted(p["handle"] for p in products), "evidence_detail": details, "rows": rows})
     return out
-
 
 def product_doc(p, parsed, group_key, occasions):
     ds = depts(p)
@@ -189,7 +256,7 @@ def product_doc(p, parsed, group_key, occasions):
     has_girls = "Girls" in ds
     gender = "boy" if has_boys and not has_girls else "girl" if has_girls and not has_boys else "unisex"
     form = parsed["form"]
-    cat = "dresses" if form in {"dress", "jumper"} else "outfit_set" if form in {"overall", "romper"} else "bottoms" if form == "pants" else "outerwear" if form == "blazer" else "tops"
+    cat = "dresses" if form in {"dress", "jumper"} else "outfit_set" if form in {"overall", "romper", "set"} else "bottoms" if form == "pants" else "outerwear" if form == "blazer" else "tops"
     variants = p.get("variants") or []
     sizes = list(dict.fromkeys(v["size"] for v in variants if v.get("size")))
     stock = {}
@@ -242,9 +309,9 @@ async def sync(public):
         cid = str(uuid.uuid5(NS, c["key"]))
         seasons = sorted({s for i in items for s in i.get("seasons", [])})
         doc = {"id": cid, "ext_id": c["key"], "source": SOURCE, "name": f"The Casual Place {c['name']}", "merchant": BRAND, "trusted_store": True, "whom": "kids_only",
-               "match_type": "exact_match", "coordination_method": "merchant_explicit_match_prose", "coordination_evidence": c["evidence"],
+               "match_type": "exact_match", "coordination_method": c.get("coordination_method") or "merchant_explicit_match_prose", "coordination_evidence": c["evidence"],
                "departments": c["departments"], "style_codes": sorted({x.get("code") for x in c["evidence_detail"] if x.get("code")}), "evidence_detail": c["evidence_detail"],
-               "why_together": c["why_together"], "result_format": "family_set", "occasions": c["occasions"], "occasion": c["occasions"][0], "seasons": seasons,
+               "why_together": c["why_together"], "result_format": "family_set", "occasions": c["occasions"], "occasion": c["occasions"][0] if c["occasions"] else "", "seasons": seasons,
                "item_ids": [i["id"] for i in items], "image": items[0].get("image"), "approved": True, "content_approved": True, "collection_approved": True,
                "hidden": False, "status": "published", "is_test": False, "updated_at": now_iso()}
         prev = await db.collections.find_one({"id": cid}, {"_id": 0, "created_at": 1, "archived": 1, "archived_at": 1})
