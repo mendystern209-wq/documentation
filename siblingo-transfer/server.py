@@ -1542,15 +1542,22 @@ def _core_brands(items: list) -> set:
 
 
 def _budget_summary(view: dict, targets: list, data: "MatchInput") -> dict:
-    """Selected-family total = EVERY required core piece each selected child qualifies for (multi-component outfits are summed,
-    not one cheapest garment) + the accessories the family actually selected (Complete the Look picks present in the set).
-    Unknown / unverified prices never count as zero: price_unknown=True excludes the set from BOTH budget groups."""
+    """Selected-family total = the exact coverage selections shown to the shopper + the accessories the family actually
+    selected (Complete the Look picks present in the set). Unknown / unverified prices never count as zero:
+    price_unknown=True excludes the set from BOTH budget groups."""
     items = view.get("items") or []
     core = [it for it in items if not _is_accessory(it)] or items
     per_child, unknown = [], []
+    coverage_rows = view.get("per_child_coverage") or []
     for ch in targets:
-        comps = [it for it in core if _child_qualifies(ch, it, True)[0]]
-        per_child.append({"child_id": ch.get("id"), "nickname": ch.get("nickname"), "pieces": len(comps), "total": round(sum(float(it.get("price") or 0) for it in comps), 2)})
+        row = next((r for r in coverage_rows if r.get("child_id") == ch.get("id")), None)
+        if row and row.get("qualified"):
+            # Budgets must price the exact coverage selection shown to the shopper. Summing every
+            # alternative garment a child could wear would overcount one-or-the-other pieces.
+            per_child.append({"child_id": ch.get("id"), "nickname": ch.get("nickname"), "pieces": 1, "total": round(float(row.get("price") or 0), 2)})
+        else:
+            comps = [it for it in core if _child_qualifies(ch, it, True)[0]]
+            per_child.append({"child_id": ch.get("id"), "nickname": ch.get("nickname"), "pieces": len(comps), "total": round(sum(float(it.get("price") or 0) for it in comps), 2)})
     selected = [x for x in (data.finishing_pieces or []) if x in ALL_FINISHING] if data.complete_the_look else []
     extras, extras_total = [], 0.0
     for it in items:
