@@ -253,18 +253,27 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
   const pick = (id, patch) => { set(patch); setOpenId(null); };
   const [readyTry, setReadyTry] = useState(0);
   const [exactCollectionsAvailable, setExactCollectionsAvailable] = useState(null);
+  const [coordinatingCollectionsAvailable, setCoordinatingCollectionsAvailable] = useState(null);
   useEffect(() => {
     let active = true;
     api.get("/collections").then(({ data }) => {
       const arr = Array.isArray(data) ? data : (data?.collections || data?.results || []);
-      if (active) setExactCollectionsAvailable(arr.some((c) => c?.match_type === "exact_match"));
-    }).catch(() => { if (active) setExactCollectionsAvailable(false); });
+      if (!active) return;
+      setExactCollectionsAvailable(arr.some((c) => c?.match_type === "exact_match"));
+      setCoordinatingCollectionsAvailable(arr.some((c) => c?.match_type !== "exact_match"));
+    }).catch(() => {
+      if (!active) return;
+      setExactCollectionsAvailable(false);
+      setCoordinatingCollectionsAvailable(false);
+    });
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (exactCollectionsAvailable === false && criteria.match_type === "exact_match") set({ match_type: "coordinating" });
-  }, [exactCollectionsAvailable, criteria.match_type]); // eslint-disable-line react-hooks/exhaustive-deps
-  const matchOptions = exactCollectionsAvailable ? MATCH : MATCH.filter((o) => o.v !== "exact_match");
+    if (exactCollectionsAvailable === false && criteria.match_type === "exact_match" && coordinatingCollectionsAvailable !== false) set({ match_type: "coordinating" });
+    if (coordinatingCollectionsAvailable === false && criteria.match_type === "coordinating" && exactCollectionsAvailable) set({ match_type: "exact_match" });
+  }, [exactCollectionsAvailable, coordinatingCollectionsAvailable, criteria.match_type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const availableMatchOptions = MATCH.filter((o) => (o.v === "exact_match" ? exactCollectionsAvailable : coordinatingCollectionsAvailable !== false));
+  const matchOptions = availableMatchOptions.length ? availableMatchOptions : MATCH.filter((o) => o.v === "coordinating");
   const guestKey = user ? "" : (family?.children || []).map((c) => `${c.id}:${c.type}`).join(",");
   useEffect(() => {
     if (!criteria.specific_brand) return;
