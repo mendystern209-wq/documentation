@@ -188,8 +188,9 @@ def fresh(value):
     return bool(d and timedelta(0) <= now() - d <= FRESH_FOR)
 
 
-def commission_cents(net_cents):
-    return int((Decimal(net_cents) / 10).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+def commission_cents(net_cents, basis_points=1000):
+    """Commission in cents from basis points. Default preserves the existing 10% Lulu/Casual-style agreement semantics."""
+    return int((Decimal(net_cents) * Decimal(basis_points) / Decimal(10000)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 async def graphql(query, variables, endpoint=ENDPOINT):
@@ -420,11 +421,16 @@ def size_filter_options(rows):
     return sorted(labels.values(), key=sort_key)
 
 
-async def tracking_config():
+async def tracking_config(merchant=MERCHANT_BRAND):
+    """Merchant-specific referral/order-test confirmation; legacy fields are treated as the original Lulu configuration."""
     c = await db.lulu_tracking.find_one({"_id": "configuration"}) or {}
-    enabled = bool(c.get("enabled") and c.get("merchant_confirmation") and c.get("merchant_order_test"))
-    return {"enabled": enabled, "merchant_confirmation": c.get("merchant_confirmation"),
-            "merchant_order_test": c.get("merchant_order_test"), "updated_at": c.get("updated_at")}
+    conf = ((c.get("merchant_confirmations") or {}).get(merchant) or {})
+    if merchant == MERCHANT_BRAND and not conf:
+        conf = {k: c.get(k) for k in ("enabled", "merchant_confirmation", "merchant_order_test", "commission_basis_points", "updated_at") if c.get(k) is not None}
+    enabled = bool(conf.get("enabled") and conf.get("merchant_confirmation") and conf.get("merchant_order_test"))
+    return {"enabled": enabled, "merchant": merchant, "merchant_confirmation": conf.get("merchant_confirmation"),
+            "merchant_order_test": conf.get("merchant_order_test"), "commission_basis_points": int(conf.get("commission_basis_points") or 1000),
+            "updated_at": conf.get("updated_at")}
 
 
 _row_memo = {}          # handle -> (key, row): a row is rebuilt only when its live inventory or curation changes
@@ -761,7 +767,9 @@ async def look_checkout(data: LookQuoteInput, request: Request, response: Respon
     This replaces untracked cart permalinks. The shopper still checks out only with the merchant;
     Siblingo records pseudonymous referral/cart evidence for later commission reconciliation.
     """
-    if not (await tracking_config())["enabled"]:
+    first_product = PUBLIC.get(data.items[0].handle, {}) if data.items else {}
+    checkout_merchant = merchant_name(first_product)
+    if not (await tracking_config(checkout_merchant))["enabled"]:
         raise HTTPException(409, "Shopping links open after the merchant confirms the referral test.")
     if any(i.expected_price is None for i in data.items):
         raise HTTPException(400, "Check and confirm the selected prices first")
@@ -784,8 +792,9 @@ async def look_checkout(data: LookQuoteInput, request: Request, response: Respon
 
 @router.post("/checkout")
 async def checkout(data: CheckoutInput, request: Request, response: Response):
-    if not (await tracking_config())["enabled"]:
-        raise HTTPException(409, "Shopping links open after Lulu confirms the referral test.")
+    checkout_merchant = merchant_name(PUBLIC.get(data.handle, {}))
+    if not (await tracking_config(checkout_merchant))["enabled"]:
+        raise HTTPException(409, "Shopping links open after the merchant confirms the referral test.")
     if data.expected_price is None:
         raise HTTPException(400, "Check and confirm the selected size price first")
     rid = request.cookies.get("siblingo_lulu_referral", "")
@@ -795,7 +804,7 @@ async def checkout(data: CheckoutInput, request: Request, response: Response):
         rid, created = secrets.token_hex(16), now()
     cart, variant = await create_referral_cart(data, rid)
     await db.lulu_referrals.update_one({"_id": rid}, {"$setOnInsert": {"created_at": created.isoformat(), "test": False},
-        "$set": {"last_cart_at": now().isoformat(), "handle": data.handle, "variant_id": variant["id"],
+        "$set": {"last_cart_at": now().isoformat(), "merchant": merchant_name(PUBLIC.get(data.handle, {})), "handle": data.handle, "variant_id": variant["id"],
                   "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
     response.set_cookie("siblingo_lulu_referral", rid, max_age=max(1, int((created + timedelta(days=30) - now()).total_seconds())),
                         httponly=True, secure=True, samesite="lax", path="/api/lulu")
@@ -807,30 +816,42 @@ async def checkout(data: CheckoutInput, request: Request, response: Response):
 async def test_cart(data: CheckoutInput):
     rid = secrets.token_hex(16)
     cart, variant = await create_referral_cart(data, rid, test=True)
-    await db.lulu_referrals.insert_one({"_id": rid, "test": True, "created_at": now().isoformat(), "handle": data.handle,
+    await db.lulu_referrals.insert_one({"_id": rid, "test": True, "created_at": now().isoformat(), "merchant": merchant_name(PUBLIC.get(data.handle, {})), "handle": data.handle,
                                       "variant_id": variant["id"], "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()})
     return {"test": True, "referral_id": rid, "attributes_verified": True, "checkout_url": cart["checkoutUrl"],
-            "message": "Cart only: no order or charge. Ask Lulu to verify the referral on a merchant-side test order."}
+            "message": "Cart only: no order or charge. Ask the merchant to verify the referral on a merchant-side test order."}
 
 
 class TrackingApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    merchant: str = Field(default=MERCHANT_BRAND, min_length=2, max_length=100)
     enabled: bool
     merchant_confirmation: str = Field(min_length=5, max_length=300)
     merchant_order_test: str = Field(min_length=5, max_length=150)
     test_referral_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    commission_basis_points: int = Field(default=1000, ge=1, le=5000)
 
 
 @admin_router.post("/tracking")
 async def approve_tracking(data: TrackingApproval):
-    if not await db.lulu_referrals.find_one({"_id": data.test_referral_id, "test": True}):
+    test_ref = await db.lulu_referrals.find_one({"_id": data.test_referral_id, "test": True})
+    if not test_ref:
         raise HTTPException(400, "Record a verified test cart first")
-    await db.lulu_tracking.update_one({"_id": "configuration"}, {"$set": {**data.model_dump(), "updated_at": now().isoformat()}}, upsert=True)
-    return await tracking_config()
+    if test_ref.get("merchant") and test_ref["merchant"] != data.merchant:
+        raise HTTPException(400, "Test cart belongs to a different merchant")
+    conf = data.model_dump()
+    merchant = conf.pop("merchant")
+    conf["updated_at"] = now().isoformat()
+    updates = {f"merchant_confirmations.{merchant}": conf, "updated_at": conf["updated_at"]}
+    if merchant == MERCHANT_BRAND:
+        updates.update(conf)  # preserve the original flat Lulu configuration shape for existing readers
+    await db.lulu_tracking.update_one({"_id": "configuration"}, {"$set": updates}, upsert=True)
+    return await tracking_config(merchant)
 
 
 class OrderEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    merchant: str = Field(default=MERCHANT_BRAND, min_length=2, max_length=100)
     order_id: str = Field(pattern=r"^[A-Za-z0-9#_-]{1,60}$")
     referral_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     ordered_at: datetime
@@ -840,14 +861,14 @@ class OrderEvidence(BaseModel):
     revision: int = Field(default=1, ge=1, le=10000)
 
 
-def order_amounts(data):
+def order_amounts(data, basis_points):
     try:
         gross, refunded = money_cents(data.net_merchandise), money_cents(data.refunded_merchandise)
     except (ValueError, ArithmeticError):
         raise HTTPException(400, "Invalid merchandise amount")
     if refunded > gross:
         raise HTTPException(400, "Refund cannot exceed net merchandise")
-    return gross, refunded, commission_cents(gross - refunded)
+    return gross, refunded, commission_cents(gross - refunded, basis_points)
 
 
 @admin_router.post("/orders")
@@ -858,17 +879,22 @@ async def record_order(data: OrderEvidence):
     ordered = data.ordered_at if data.ordered_at.tzinfo else data.ordered_at.replace(tzinfo=timezone.utc)
     if not created or not timedelta(0) <= ordered - created <= timedelta(days=30) or ordered > now():
         raise HTTPException(400, "No eligible recorded referral within the 30-day window")
-    gross, refunded, commission = order_amounts(data)
-    key = f"{data.order_id}:{data.revision}"
-    record = {"_id": key, "order_id": data.order_id, "revision": data.revision, "referral_id": data.referral_id,
+    referral_merchant = (ref or {}).get("merchant") or MERCHANT_BRAND
+    if data.merchant != referral_merchant:
+        raise HTTPException(400, "Order merchant does not match the referral merchant")
+    tracking = await tracking_config(referral_merchant)
+    basis_points = int(tracking.get("commission_basis_points") or 1000)
+    gross, refunded, commission = order_amounts(data, basis_points)
+    key = f"{referral_merchant}:{data.order_id}:{data.revision}"
+    record = {"_id": key, "merchant": referral_merchant, "order_id": data.order_id, "revision": data.revision, "referral_id": data.referral_id,
               "ordered_at": ordered.isoformat(), "net_merchandise_cents": gross, "refunded_merchandise_cents": refunded,
-              "commission_cents": commission, "currency": "USD", "evidence_ref": data.evidence_ref, "recorded_at": now().isoformat()}
+              "commission_basis_points": basis_points, "commission_cents": commission, "currency": "USD", "evidence_ref": data.evidence_ref, "recorded_at": now().isoformat()}
     old = await db.lulu_order_events.find_one({"_id": key})
     if old:
         if any(old.get(k) != v for k, v in record.items() if k != "recorded_at"):
             raise HTTPException(409, "This revision already exists with different evidence. Use a new revision.")
         return {"duplicate": True, "order_id": data.order_id}
-    previous = await db.lulu_order_events.find_one({"order_id": data.order_id}, sort=[("revision", -1)])
+    previous = await db.lulu_order_events.find_one({"merchant": referral_merchant, "order_id": data.order_id}, sort=[("revision", -1)])
     if data.revision != (previous["revision"] + 1 if previous else 1):
         raise HTTPException(409, "Order revisions must be consecutive")
     try:
@@ -885,29 +911,44 @@ async def status():
     events = await db.lulu_order_events.find({}, {"_id": 0}).sort("revision", -1).to_list(10000)
     latest = {}
     for e in events:
-        latest.setdefault(e["order_id"], e)
+        merchant = e.get("merchant") or MERCHANT_BRAND
+        latest.setdefault((merchant, e["order_id"]), e)
     payments = await db.lulu_payouts.find({}, {"_id": 0}).to_list(10000)
     earned = sum(e["commission_cents"] for e in latest.values())
     paid = sum(p["amount_cents"] for p in payments)
     months = {}
+    merchant_totals = {}
     for e in latest.values():
+        merchant = e.get("merchant") or MERCHANT_BRAND
         month = parse_time(e["ordered_at"]).astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m")
-        m = months.setdefault(month, {"month": month, "orders": 0, "net_merchandise_cents": 0, "commission_cents": 0})
+        key = (merchant, month)
+        m = months.setdefault(key, {"merchant": merchant, "month": month, "orders": 0, "net_merchandise_cents": 0, "commission_cents": 0})
         m["orders"] += 1
         m["net_merchandise_cents"] += e["net_merchandise_cents"] - e["refunded_merchandise_cents"]
         m["commission_cents"] += e["commission_cents"]
+        t = merchant_totals.setdefault(merchant, {"merchant": merchant, "orders": 0, "earned_commission_cents": 0, "paid_commission_cents": 0})
+        t["orders"] += 1
+        t["earned_commission_cents"] += e["commission_cents"]
+    for payment in payments:
+        merchant = payment.get("merchant") or MERCHANT_BRAND
+        t = merchant_totals.setdefault(merchant, {"merchant": merchant, "orders": 0, "earned_commission_cents": 0, "paid_commission_cents": 0})
+        t["paid_commission_cents"] += payment["amount_cents"]
+    for t in merchant_totals.values():
+        t["outstanding_commission_cents"] = t["earned_commission_cents"] - t["paid_commission_cents"]
     return {"catalog_total": len(PUBLIC), "held_for_photos": sorted(set(PRODUCTS) - set(PUBLIC)),
             "tracking": await tracking_config(), "refreshing": _refreshing, "last_refresh": _last_run, "refresh_failures": _last_errors,
             "referrals": await db.lulu_referrals.count_documents({"test": False}),
             "test_carts": await db.lulu_referrals.count_documents({"test": True}), "verified_orders": len(latest),
             "earned_commission_cents": earned, "paid_commission_cents": paid, "outstanding_commission_cents": earned - paid, "currency": "USD",
-            "orders": list(latest.values()), "monthly_reports": sorted(months.values(), key=lambda m: m["month"], reverse=True),
+            "orders": list(latest.values()), "monthly_reports": sorted(months.values(), key=lambda m: (m["month"], m["merchant"]), reverse=True),
+            "merchant_totals": sorted(merchant_totals.values(), key=lambda m: m["merchant"]),
             "payouts": payments, "automated_order_feed": False,
             "note": "Referral clicks and test carts are not sales. Earnings require merchant order evidence; refunds use new immutable revisions. Payouts are not collected automatically."}
 
 
 class PayoutEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    merchant: str = Field(default=MERCHANT_BRAND, min_length=2, max_length=100)
     payment_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     amount: str = Field(max_length=20)
     paid_at: datetime
@@ -923,9 +964,10 @@ async def record_payout(data: PayoutEvidence):
     paid_at = data.paid_at if data.paid_at.tzinfo else data.paid_at.replace(tzinfo=timezone.utc)
     if amount <= 0 or paid_at > now():
         raise HTTPException(400, "Record only a positive payment already received")
-    record = {"_id": data.payment_id, "payment_id": data.payment_id, "amount_cents": amount,
+    key = f"{data.merchant}:{data.payment_id}"
+    record = {"_id": key, "merchant": data.merchant, "payment_id": data.payment_id, "amount_cents": amount,
               "paid_at": paid_at.isoformat(), "evidence_ref": data.evidence_ref, "recorded_at": now().isoformat()}
-    old = await db.lulu_payouts.find_one({"_id": data.payment_id})
+    old = await db.lulu_payouts.find_one({"_id": key})
     if old:
         if any(old.get(k) != v for k, v in record.items() if k != "recorded_at"):
             raise HTTPException(409, "Payment reference already has different evidence")
