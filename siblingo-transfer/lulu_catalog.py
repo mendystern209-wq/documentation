@@ -274,7 +274,7 @@ def public_product(handle):
         "removed": inventory.get("removed", False), "price_from": min((Decimal(v["price"]) for v in variants), default=None),
         "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified),
         "shopping_ready": shopping_ready(p), "availability_checkable": availability_checkable(p),
-        "unavailable_reason": None if availability_checkable(p) else merchant_limitation(p),
+        "unavailable_reason": None if shopping_ready(p) else merchant_limitation(p),
         "availability_label": "Available to check" if shopping_ready(p) else "Not available"}
     for key in ("color", "colors", "color_details"):
         if p.get(key):
