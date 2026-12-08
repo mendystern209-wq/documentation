@@ -224,7 +224,7 @@ def candidates(public):
         linked_lookup = {p["handle"]: {"own_match_prose": own, "named_in_group_evidence": named} for p, x, own, named in linked_rows}
         details = [{"handle": p["handle"], "code": x["code"], "form": x["form"], "departments": sorted(depts(p)), "colour": x["colour"],
                     "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")),
-                    "family_tag_evidence": bool(x.get("family_tag")),
+                    "family_tag_evidence": bool(x.get("family_tag")), "merchant_tag_evidence": ["family"] if x.get("family_tag") else [],
                     "named_in_group_evidence": linked_lookup[p["handle"]]["named_in_group_evidence"], "match_text": match_sentence(p.get("description"))}
                    for p, x in rows]
         codes = ", ".join(x["code"] for _, x in rows if x["code"])
