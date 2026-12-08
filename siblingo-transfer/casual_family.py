@@ -176,6 +176,12 @@ def product_doc(p, parsed, group_key, occasions):
            "modest": True, "last_verified": now_iso(), "updated_at": now_iso()}
     if p.get("checked_at"):
         doc["retailer_check"] = {"status": "verified", "at": p["checked_at"]}
+    evidence_sentence = match_sentence(p.get("description"))
+    if evidence_sentence:
+        doc["match_evidence"] = evidence_sentence
+    occasions = explicit_occasions(p.get("description"))
+    if occasions:
+        doc["occasion_evidence"] = occasions
     import size_display
     return size_display.display_product(doc)
 

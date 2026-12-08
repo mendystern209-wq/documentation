@@ -268,6 +268,9 @@ export default function DealPage() {
                   <div key={it.id} data-testid={`collection-piece-${it.id}`} className="rounded-2xl border border-line overflow-hidden bg-white">
                     <ImageStage src={optimizedImage(it.image, 500)} alt={`${it.name || it.title}${it.color ? ` — ${it.color}` : ""}`} ratio="portrait" pad="p-2" testid={`piece-image-${it.id}`} />
                     <p className="p-2.5 pb-1 text-xs font-semibold text-ink leading-snug line-clamp-2" data-testid={`piece-title-${it.id}`}>{it.retailer_title || it.name || it.title}</p>
+                    {it.match_evidence && (
+                      <p className="px-2.5 pb-1 text-[10px] italic text-ink-soft leading-snug line-clamp-3" data-testid={`piece-match-evidence-${it.id}`}>“{it.match_evidence}”</p>
+                    )}
                     {(it.family_member || it.size || it.role) && (
                       <p className="px-2.5 pb-1 text-[10px] font-bold text-brand leading-tight" data-testid={`piece-member-${it.id}`}>
                         {it.family_member ? `For ${it.family_member}` : ""}{it.role && it.role.includes("finishing") ? " · Optional extra" : " · Main outfit"}
