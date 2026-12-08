@@ -95,7 +95,7 @@ def token_form(token):
         "dress": "dress", "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
         "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
         "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
-        "blouses": "blouse", "tops": "top", "pjs": "pj",
+        "blouses": "blouse", "tops": "top", "pjs": "pajama", "pj": "pajama",
     }.get(token)
     if plural:
         return plural
@@ -105,8 +105,13 @@ def token_form(token):
 
 
 def search_tokens(text):
+    cleaned = (text or "").casefold()
+    cleaned = re.sub(r"\bn\.?\s*g\.?\b", " nightgown ", cleaned)
+    cleaned = re.sub(r"\bp\.?\s*j\.?\b", " pajama ", cleaned)
+    cleaned = re.sub(r"\bnight\s+gown\b", "nightgown", cleaned)
+    cleaned = re.sub(r"\bsweat\s+shirt\b", "sweatshirt", cleaned)
     return {
-        token_form(t) for t in re.findall(r"[a-z0-9]+", (text or "").casefold())
+        token_form(t) for t in re.findall(r"[a-z0-9]+", cleaned)
         if t not in STOPWORDS and len(t) > 1
     }
 
