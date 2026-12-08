@@ -58,18 +58,29 @@ def parse_product(p):
     digits = re.sub(r"\D", "", code)
     series = digits[-2:] if len(digits) >= 2 else ""
     colour = ""
+    colour_source = ""
     for v in p.get("variants") or []:
         if str(v.get("color") or "").strip():
             colour = str(v["color"]).strip().lower()
+            colour_source = "merchant_variant_option"
             break
     if not colour and suffix:
         colour = CODE.sub("", suffix).strip().lower()
+        colour_source = "merchant_title_suffix" if colour else ""
     colour = re.sub(r"\s+", " ", colour).strip()
-    return {"story": story, "form": form, "colour": colour, "series": series, "code": code}
+    return {"story": story, "form": form, "colour": colour, "colour_source": colour_source, "series": series, "code": code}
 
 
 def display_colour(colour):
     return COLOUR_DISPLAY.get((colour or "").lower(), (colour or "").replace("-", " ").title())
+
+
+def match_sentence(description):
+    text = re.sub(r"\s+", " ", description or "").strip()
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if MATCH_PROSE.search(sentence):
+            return sentence[:240]
+    return ""
 
 
 def explicit_occasions(description):
@@ -93,8 +104,10 @@ def depts(p):
 def candidates(public):
     groups = {}
     for p in public.values():
-        if (p.get("retailer") or p.get("merchant") or "") != BRAND:
+        if (p.get("retailer") or p.get("merchant") or "") != BRAND or not depts(p):
             continue
+        if not any(v.get("available") for v in p.get("variants") or []):
+            continue  # a totally unavailable piece cannot cover any child in a shoppable family result
         parsed = parse_product(p)
         if not all(parsed.get(k) for k in ("story", "form", "colour", "series")):
             continue
@@ -119,7 +132,7 @@ def candidates(public):
         label_story = " ".join(w.upper() if len(w) <= 2 else w.title() for w in story.split())
         label_colour = display_colour(colour)
         details = [{"handle": p["handle"], "code": x["code"], "form": x["form"], "departments": sorted(depts(p)), "colour": x["colour"],
-                    "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or ""))}
+                    "occasion_evidence": explicit_occasions(p.get("description")), "match_prose": bool(MATCH_PROSE.search(p.get("description") or "")), "match_text": match_sentence(p.get("description"))}
                    for p, x in rows]
         codes = ", ".join(x["code"] for _, x in rows if x["code"])
         evidence = (f"The merchant's own descriptions say these pieces match; shared story '{label_story}', colour {label_colour}, "
@@ -151,7 +164,7 @@ def product_doc(p, parsed, group_key, occasions):
     colour = parsed["colour"]
     doc = {"id": f"casual-family-{p['handle']}", "ext_id": p["handle"], "source": SOURCE, "name": p.get("title"), "brand": BRAND, "retailer": BRAND, "merchant": BRAND,
            "sku": parsed["code"] or p["handle"], "departments": sorted(ds), "variant_skus": [v.get("sku") for v in variants if v.get("sku")],
-           "color": display_colour(colour), "colors": [display_colour(colour)], "colour_raw": colour, "colour_source": "merchant_variant_option",
+           "color": display_colour(colour), "colors": [display_colour(colour)], "colour_raw": colour, "colour_source": parsed["colour_source"],
            "stock_verified": bool(p.get("stock_verified", True)), "stock_checked_at": p.get("checked_at"), "image_provenance": "retailer_product_page", "image_rights_basis": "retailer_product_page",
            "trusted_store": True, "gender": gender, "department": "baby" if ds == {"Baby"} else "kids", "category": cat, "clothing_type": cat,
            "listing_class": "main_outfit", "style_group": group_key, "occasions": occasions, "occasion": occasions[0] if occasions else "",
