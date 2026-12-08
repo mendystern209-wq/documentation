@@ -1502,6 +1502,7 @@ class MatchInput(BaseModel):
     brands: List[str] = []         # selected brand names for Specific Brand
     brand_mode: str = "prefer"     # prefer | only
     color_relationship: bool = False  # legacy "same color family" refinement
+    colors: List[str] = []            # selected color families; every chosen family must appear as a main garment color
     complete_the_look: bool = False   # independent optional enhancement (finishing pieces)
     finishing_pieces: List[str] = []  # subset of ALL_FINISHING (socks|hair|jewelry|hats|outerwear)
     budget_type: str = "family"  # per_child, family
@@ -1634,6 +1635,43 @@ def _budget_summary(view: dict, targets: list, data: "MatchInput") -> dict:
             "price_unknown": bool(unknown), "unknown_items": unknown, "disclosure": "Totals exclude tax and shipping."}
 
 
+def _main_color_families(item: dict) -> list:
+    """Dominant merchant color evidence for a product; pixel evidence is only a fallback."""
+    evidence = []
+    if item.get("color"):
+        evidence.append(str(item["color"]))
+    evidence.extend(str(x) for x in (item.get("colors") or []) if x)
+    if item.get("colour_raw"):
+        evidence.append(str(item["colour_raw"]))
+    import color_enrichment
+    families = []
+    for text in evidence:
+        for family in color_enrichment.merchant_families(text):
+            if family not in families:
+                families.append(family)
+    if families:
+        return families[:1]
+    pixels = ((item.get("color_details") or {}).get("pixels") or [])
+    main = [pix for pix in pixels if pix.get("role") == "main" and pix.get("family")]
+    if not main and pixels:
+        main = sorted((pix for pix in pixels if pix.get("family")), key=lambda pix: float(pix.get("share") or 0), reverse=True)[:1]
+    return [str(main[0]["family"])] if main else []
+
+
+def _view_has_selected_colors(view: dict, selected: list) -> bool:
+    wanted = []
+    for raw in selected or []:
+        value = str(raw).strip().casefold()
+        if value and value not in wanted:
+            wanted.append(value)
+    if not wanted:
+        return True
+    present = set()
+    for item in view.get("items") or []:
+        present.update(_main_color_families(item))
+    return all(any(item_search.same_color_family(family, wanted_color) for family in present) for wanted_color in wanted)
+
+
 async def _collection_view(c: dict, pmap: dict, targets: list, data: "MatchInput", enforce_budget: bool = True) -> Optional[dict]:
     if _is_test_collection(c) or not _coll_live(c):
         return None
@@ -1653,6 +1691,8 @@ async def _collection_view(c: dict, pmap: dict, targets: list, data: "MatchInput
         return None
     # 1-2. MANDATORY complete coverage — evaluated BEFORE any brand/finishing filtering/ranking.
     if not view.get("covers_all_selected_children"):
+        return None
+    if not _view_has_selected_colors(view, data.colors):
         return None
     # 4. Specific Brand — "Only these brands": every core product must use a selected brand.
     core_brands = _core_brands(view.get("items") or [])
