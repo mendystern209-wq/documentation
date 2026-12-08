@@ -110,6 +110,7 @@ def search_tokens(text):
     cleaned = re.sub(r"\bp\.?\s*j\.?\b", " pajama ", cleaned)
     cleaned = re.sub(r"\bnight\s+gown\b", "nightgown", cleaned)
     cleaned = re.sub(r"\bsweat\s+shirt\b", "sweatshirt", cleaned)
+    cleaned = re.sub(r"\b(?:bathing|swimming)\s+suits?\b", " swim suit ", cleaned)
     cleaned = re.sub(r"\bswim\s*suits?\b|\bswimwear\b", " swim suit ", cleaned)
     return {
         token_form(t) for t in re.findall(r"[a-z0-9]+", cleaned)
