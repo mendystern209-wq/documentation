@@ -220,7 +220,6 @@ export function RainbowColorPicker({ value = [], onChange, maxColors = 3, helpTe
   const [hue, setHue] = useState(330);
   const [tone, setTone] = useState(62);
   const color = shadeFor(hue, tone);
-  const shadeLabel = describeShade(color);
   const family = familyForPosition(hue, tone, color);
   const add = (c = family) => {
     if (value.includes(c)) return;
@@ -232,7 +231,7 @@ export function RainbowColorPicker({ value = [], onChange, maxColors = 3, helpTe
     <div data-testid="rainbow-color-picker" className="space-y-3">
       <p className="text-xs text-ink-soft">{helpText || `Choose up to ${maxColors} color${maxColors === 1 ? "" : "s"}. Sets must include the color families you choose.`}</p>
       <div className="rounded-2xl border border-line p-3 bg-white space-y-2">
-        <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />Slider preview: {shadeLabel}</span></div>
+        <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />Will use: {family}</span></div>
         <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
         <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
