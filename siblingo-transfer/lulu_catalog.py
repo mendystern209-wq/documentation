@@ -269,13 +269,17 @@ def public_product(handle):
     inventory = _cache.get(handle, p)
     verified = fresh(inventory.get("checked_at"))
     variants = [_display_variant({**v, "available": v["available"] if verified else None}) for v in inventory["variants"]]
+    removed = inventory.get("removed", False)
+    ready = shopping_ready(p) and not removed and bool(inventory.get("variants"))
+    checkable = availability_checkable(p) and not removed
+    reason = None if ready else ("Lulu no longer provides this item." if removed else merchant_limitation(p))
     row = {k: p[k] for k in ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")} | {"retailer": MERCHANT_BRAND, "curation_sources": p.get("curation_sources") or {}} | {
         "variants": variants, "checked_at": inventory.get("checked_at"), "stock_verified": verified,
-        "removed": inventory.get("removed", False), "price_from": min((Decimal(v["price"]) for v in variants), default=None),
+        "removed": removed, "price_from": min((Decimal(v["price"]) for v in variants), default=None),
         "in_stock": any(v["available"] is True for v in variants), "currency": "USD", "sale": sale_summary(variants, verified),
-        "shopping_ready": shopping_ready(p), "availability_checkable": availability_checkable(p),
-        "unavailable_reason": None if shopping_ready(p) else merchant_limitation(p),
-        "availability_label": "Available to check" if shopping_ready(p) else "Not available"}
+        "shopping_ready": ready, "availability_checkable": checkable,
+        "unavailable_reason": reason,
+        "availability_label": "Available to check" if ready else "Not available"}
     for key in ("color", "colors", "color_details"):
         if p.get(key):
             row[key] = p[key]
