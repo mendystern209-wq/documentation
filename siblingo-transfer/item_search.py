@@ -91,7 +91,17 @@ COLOR_TOKENS = {
 
 
 def token_form(token):
-    return token[:-1] if len(token) > 4 and token.endswith("s") else token
+    plural = {
+        "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
+        "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
+        "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
+        "blouses": "blouse", "tops": "top",
+    }.get(token)
+    if plural:
+        return plural
+    if len(token) > 5 and token.endswith("sses"):
+        return token[:-2]
+    return token[:-1] if len(token) > 5 and token.endswith("s") else token
 
 
 def search_tokens(text):
@@ -99,6 +109,47 @@ def search_tokens(text):
         token_form(t) for t in re.findall(r"[a-z0-9]+", (text or "").casefold())
         if t not in STOPWORDS and len(t) > 1
     }
+
+
+GARMENT_INTENTS = {
+    "dress": {"dress"},
+    "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
+    "pants": {"pant", "trouser", "legging"},
+    "skirt": {"skirt"},
+    "pajama": {"pajama", "pyjama", "pj", "nightgown"},
+    "nightgown": {"nightgown"},
+    "sweater": {"sweater", "cardigan"},
+    "cardigan": {"cardigan"},
+    "leggings": {"legging"},
+    "jumper": {"jumper"},
+}
+
+
+def garment_constraint(query_tokens):
+    """Structured garment-type constraint for plain garment searches; descriptions alone never satisfy it."""
+    for specific in ("leggings", "nightgown", "cardigan"):
+        terms = GARMENT_INTENTS[specific]
+        if query_tokens & terms:
+            return terms
+    matches = []
+    for canonical, terms in GARMENT_INTENTS.items():
+        if canonical in ("leggings", "nightgown", "cardigan"):
+            continue
+        if query_tokens & terms:
+            matches.append(terms)
+    if len(matches) != 1:
+        return set()
+    return matches[0]
+
+
+def garment_type_ok(product, constraint):
+    if not constraint:
+        return True
+    type_text = " ".join([
+        product.get("title", ""), str(product.get("handle") or "").replace("-", " "),
+        product.get("category", ""), " ".join(product.get("departments") or []),
+    ])
+    return bool(search_tokens(type_text) & constraint)
 
 
 def relevance(query, text):
@@ -165,13 +216,14 @@ def variant_for_color(variants, color):
 
 async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3, limit=12):
     excluded = exclude_retailer.casefold().strip()
+    type_constraint = garment_constraint(search_tokens(query))
     base_rows = []
     for handle in SHOPPABLE:
         product = public_product(handle)
         if excluded and excluded in (product.get("retailer") or "").casefold():
             continue
         variants = exact_variants(product, size)
-        if not variants:
+        if not variants or not garment_type_ok(product, type_constraint):
             continue
         variant, variant_match = variant_for_color(variants, color)
         text = " ".join([
