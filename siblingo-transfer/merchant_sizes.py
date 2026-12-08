@@ -7,7 +7,7 @@ This is not size conversion, interpolation, or fit prediction.
 import re
 
 _VALID_COMPONENT = re.compile(
-    r"^(?:\d+(?:\.\d+)?(?:m|mo|months|y|yr|yrs|year|years|t|x)?|xxs|xs|s|m|l|xl|xxl|p)$"
+    r"^(?:\d+(?:\.\d+)?(?:m|mo|months|y|yr|yrs|year|years|t|x)?|xxs|xs|s|m|l|xl|xxl|xxxl|xp|xsp|p)$"
 )
 
 
