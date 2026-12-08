@@ -5,7 +5,7 @@ import React from "react";
 const SLOTS = [
   { id: "head", label: "Head & hair", short: "Head", top: 0, labelTop: 24, width: 76, height: 76, z: 50, spread: 44 },
   { id: "top", label: "Top · dress · outerwear", short: "Top", top: 64, labelTop: 124, width: 168, height: 168, z: 30, spread: 56 },
-  { id: "bottom", label: "Bottoms", short: "Bottom", top: 204, labelTop: 254, width: 136, height: 136, z: 20, spread: 48 },
+  { id: "bottom", label: "Bottoms", short: "Bottom", top: 176, labelTop: 226, width: 136, height: 136, z: 20, spread: 48 },
   { id: "legs", label: "Socks & tights", short: "Socks", top: 304, labelTop: 316, width: 96, height: 56, z: 40, spread: 42 },
   { id: "feet", label: "Shoes", short: "Shoes", top: 350, labelTop: 368, width: 104, height: 60, z: 35, spread: 44 },
 ];
