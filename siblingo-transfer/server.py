@@ -1718,6 +1718,18 @@ def _main_color_families(item: dict) -> list:
     return [str(main[0]["family"])] if main else []
 
 
+_COLOR_ACCESSORY_CATS = {"shoes", "footwear", "socks", "tights", "hair", "hair accessory", "hair accessories",
+                         "jewelry", "tie", "bow tie", "belt", "bag", "accessory", "accessories", "hat", "headband", "headbands"}
+
+
+def _color_main_garment(item: dict) -> bool:
+    """Selected family colors must be proven by the main clothing pieces, not by small finishing accessories."""
+    if item.get("listing_class") == "main_outfit":
+        return True
+    cat = str(item.get("category") or item.get("clothing_type") or "").strip().casefold()
+    return cat not in _COLOR_ACCESSORY_CATS
+
+
 def _view_has_selected_colors(view: dict, selected: list) -> bool:
     wanted = []
     for raw in selected or []:
@@ -1728,7 +1740,8 @@ def _view_has_selected_colors(view: dict, selected: list) -> bool:
         return True
     present = set()
     for item in view.get("items") or []:
-        present.update(_main_color_families(item))
+        if _color_main_garment(item):
+            present.update(_main_color_families(item))
     return all(any(item_search.same_color_family(family, wanted_color) for family in present) for wanted_color in wanted)
 
 
