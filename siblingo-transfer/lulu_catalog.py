@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ConfigDict
 from pymongo import UpdateOne
 
-from auth import require_admin
+from auth import require_admin, get_optional_user
 from db import db
 import merchant_sizes
 
@@ -761,7 +761,7 @@ async def create_referral_cart(data, referral_id, test=False):
 
 
 @router.post("/look/checkout")
-async def look_checkout(data: LookQuoteInput, request: Request, response: Response):
+async def look_checkout(data: LookQuoteInput, request: Request, response: Response, user: dict | None = Depends(get_optional_user)):
     """Create one attributed Shopify cart for same-merchant family-cart items.
 
     This replaces untracked cart permalinks. The shopper still checks out only with the merchant;
@@ -782,7 +782,7 @@ async def look_checkout(data: LookQuoteInput, request: Request, response: Respon
     merchant = merchant_name(verified[0][2])
     item_rows = [{"handle": i.handle, "variant_id": v["id"], "size": v.get("size"), "price": v.get("price")} for i, v, _ in verified]
     await db.lulu_referrals.update_one({"_id": rid}, {"$setOnInsert": {"created_at": created.isoformat(), "test": False},
-        "$set": {"last_cart_at": now().isoformat(), "merchant": merchant, "kind": "family_multi_item_cart",
+        "$set": {"last_cart_at": now().isoformat(), "merchant": merchant, "kind": "family_multi_item_cart", "user_id": str(user["_id"]) if user else "",
                  "items": item_rows, "item_count": len(item_rows), "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
     response.set_cookie("siblingo_lulu_referral", rid, max_age=max(1, int((created + timedelta(days=30) - now()).total_seconds())),
                         httponly=True, secure=True, samesite="lax", path="/api/lulu")
@@ -791,7 +791,7 @@ async def look_checkout(data: LookQuoteInput, request: Request, response: Respon
 
 
 @router.post("/checkout")
-async def checkout(data: CheckoutInput, request: Request, response: Response):
+async def checkout(data: CheckoutInput, request: Request, response: Response, user: dict | None = Depends(get_optional_user)):
     checkout_merchant = merchant_name(PUBLIC.get(data.handle, {}))
     if not (await tracking_config(checkout_merchant))["enabled"]:
         raise HTTPException(409, "Shopping links open after the merchant confirms the referral test.")
@@ -805,7 +805,7 @@ async def checkout(data: CheckoutInput, request: Request, response: Response):
     cart, variant = await create_referral_cart(data, rid)
     await db.lulu_referrals.update_one({"_id": rid}, {"$setOnInsert": {"created_at": created.isoformat(), "test": False},
         "$set": {"last_cart_at": now().isoformat(), "merchant": merchant_name(PUBLIC.get(data.handle, {})), "handle": data.handle, "variant_id": variant["id"],
-                  "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
+                  "user_id": str(user["_id"]) if user else "", "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
     response.set_cookie("siblingo_lulu_referral", rid, max_age=max(1, int((created + timedelta(days=30) - now()).total_seconds())),
                         httponly=True, secure=True, samesite="lax", path="/api/lulu")
     response.headers["Cache-Control"] = "no-store"
