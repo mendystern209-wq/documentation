@@ -182,10 +182,21 @@ def normalized_pixels(pixels):
     return out
 
 
+def hyphen_color_evidence(text):
+    """Merchant colorway usually follows the garment-name hyphen; prioritize only those first words."""
+    segments = []
+    for part in str(text or "").split("-")[1:]:
+        segments.append(" ".join(part.split()[:5]))
+    return " ".join(segments)
+
+
 def merged_details(product, pixels):
     explicit = (product.get("color") or "").strip()
     variant_colors = sorted({str(v.get("color") or "").strip() for v in (product.get("variants") or []) if str(v.get("color") or "").strip()})
-    evidence_text = " ".join(str(x or "") for x in (explicit, *variant_colors, product.get("title"), str(product.get("handle") or "").replace("-", " "))).strip()
+    title = str(product.get("title") or "")
+    description = str(product.get("description") or "")
+    priority = " ".join(str(x or "") for x in (explicit, *variant_colors, hyphen_color_evidence(title), hyphen_color_evidence(description))).strip()
+    evidence_text = " ".join(str(x or "") for x in (priority, title, str(product.get("handle") or "").replace("-", " "), description)).strip()
     merchant_known = merchant_families(evidence_text)
     pixels = normalized_pixels(pixels)
     detected = [x["family"] for x in pixels]
