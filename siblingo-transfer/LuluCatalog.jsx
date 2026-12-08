@@ -451,7 +451,7 @@ export default function LuluCatalog() {
     else if(look.flatMap(r=>r.items).length>=40) msg="Your family cart can hold up to 40 items.";
     else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already in this child’s family cart.";
     else {
-      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,size:variant.size,price_cents:Math.round(Number(variant.price)*100),retailer:product.retailer || "Lulu Kids Clothing"}]}:r));
+      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,category:product.category || "",departments:product.departments || [],size:variant.size,price_cents:Math.round(Number(variant.price)*100),retailer:product.retailer || "Lulu Kids Clothing"}]}:r));
       msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your cart"}.`;
     }
     setLookNotice(msg);
@@ -592,7 +592,7 @@ export default function LuluCatalog() {
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
         <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Marked available in the selected size</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
-        <button onClick={() => { setFilters({ q: "", occasion: "", department: "", category: "", season: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" }); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
+        <button onClick={() => { setFilters({ q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" }); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? "Loading clothing…" : countLabel(data)}{data?.refreshing && " · Updating availability…"}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>Refresh catalog</button></div>
