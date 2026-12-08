@@ -204,8 +204,39 @@ def garment_type_ok(product, constraint, query_tokens=None):
 
 OCCASION_CONTEXT_TOKENS = {
     "shabbos", "shabbat", "shabbas", "yom", "tov", "weekday", "school", "wedding",
-    "formal", "play", "everyday",
+    "formal", "play", "everyday", "yomtov",
 }
+
+
+def occasion_constraint(query_tokens):
+    """Occasion words are evidence constraints, not ordinary title keywords."""
+    if {"yom", "tov"} <= query_tokens or "yomtov" in query_tokens:
+        return {"yom_tov"}
+    if query_tokens & {"shabbos", "shabbat", "shabbas"}:
+        return {"shabbos", "yom_tov"}
+    if "school" in query_tokens:
+        return {"school"}
+    if query_tokens & {"weekday", "everyday", "play"}:
+        return {"weekday", "school"}
+    if query_tokens & {"wedding", "formal"}:
+        return {"wedding_formal"}
+    return set()
+
+
+def product_occasions(product):
+    values = set()
+    for value in product.get("occasions") or []:
+        normalized = str(value or "").strip().casefold().replace(" ", "_")
+        if normalized:
+            values.add(normalized)
+    single = str(product.get("occasion") or "").strip().casefold().replace(" ", "_")
+    if single:
+        values.add(single)
+    return values
+
+
+def occasion_ok(product, constraint):
+    return not constraint or bool(product_occasions(product) & constraint)
 
 
 GARMENT_TOKEN_SYNONYMS = {
@@ -296,13 +327,14 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
     excluded = exclude_retailer.casefold().strip()
     query_tokens = search_tokens(query)
     type_constraint = garment_constraint(query_tokens)
+    occasion_terms = occasion_constraint(query_tokens)
     base_rows = []
     for handle in SHOPPABLE:
         product = public_product(handle)
         if excluded and excluded in (product.get("retailer") or "").casefold():
             continue
         variants = exact_variants(product, size)
-        if not variants or not garment_type_ok(product, type_constraint, query_tokens):
+        if not variants or not garment_type_ok(product, type_constraint, query_tokens) or not occasion_ok(product, occasion_terms):
             continue
         variant, variant_match = variant_for_color(variants, color)
         text = " ".join([
@@ -369,7 +401,7 @@ def product_is_fresh(value):
 async def catalog_product_candidates(query, size, exclude_retailer, color="", limit=500):
     projection = {
         "name": 1, "retailer_title": 1, "brand": 1, "retailer": 1, "seller": 1, "store": 1,
-        "category": 1, "clothing_type": 1, "colors": 1, "color": 1, "sizes": 1,
+        "category": 1, "clothing_type": 1, "colors": 1, "color": 1, "sizes": 1, "occasion": 1, "occasions": 1,
         "availability": 1, "last_verified": 1, "stock_verified_at": 1, "freshness": 1,
         "stock_by_size": 1, "variants": 1, "price": 1, "currency": 1,
         "image": 1, "image_status": 1, "affiliate_url": 1, "source_url": 1,
@@ -383,6 +415,7 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
     excluded = exclude_retailer.casefold().strip()
     query_tokens = search_tokens(query)
     type_constraint = garment_constraint(query_tokens)
+    occasion_terms = occasion_constraint(query_tokens)
     for p in docs:
         retailer = (p.get("retailer") or p.get("seller") or p.get("store") or p.get("brand") or "").strip()
         if excluded and excluded in retailer.casefold():
@@ -392,8 +425,10 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
         type_product = {
             "title": " ".join([str(p.get("name") or ""), str(p.get("retailer_title") or "")]),
             "category": " ".join([str(p.get("category") or ""), str(p.get("clothing_type") or "")]),
+            "occasion": p.get("occasion"),
+            "occasions": p.get("occasions") or [],
         }
-        if not matched_size or not garment_type_ok(type_product, type_constraint, query_tokens):
+        if not matched_size or not garment_type_ok(type_product, type_constraint, query_tokens) or not occasion_ok(type_product, occasion_terms):
             continue
         text = " ".join([
             str(p.get("name") or ""), str(p.get("retailer_title") or ""), str(p.get("brand") or ""),
