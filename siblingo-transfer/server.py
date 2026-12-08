@@ -1363,7 +1363,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     honest_last_verified = min(verified_ats) if items and len(verified_ats) == len(items) else None
     chart_ct = sum(1 for it in items if it.get("sizing_approved") and it.get("chart_covered"))
     sizing_status = "full" if (product_count and chart_ct == product_count) else ("partial" if sizing_ct else "none")
-    collage = [{"name": it.get("name", ""), "image": _safe_item_image(it)} for it in items[:4]]
+    collage = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in items[:4]]
     # Truthful, SEPARATE counts (never call 3 placements "3 products" when two children reuse one variant).
     mains = [it for it in items if not _is_accessory(it)]
     extras = [it for it in items if _is_accessory(it)]
@@ -1454,7 +1454,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
         selected_items = [by_id.get(str(r.get("product_id"))) for r in selected_rows]
         selected_items = [it for it in selected_items if it]
         if selected_items:
-            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it)} for it in selected_items[:4]]
+            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in selected_items[:4]]
             card["selected_piece_count"] = len(selected_rows)
             card["selected_total_price"] = cov["total_price"]
     return card

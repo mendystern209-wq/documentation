@@ -253,7 +253,9 @@ def candidates(public):
                       "Different garment forms let brothers and sisters wear the same fabric story without pretending they are the same garment."]
         why = {"headline": "Why these go together", "points": points}
         group_key = "|".join(str(x) for x in key)
-        out.append({"key": group_key, "name": f"{label_story} — {label_colour} family set", "match_type": "exact_match",
+        # Merchant "match/family" evidence establishes coordination, not visual exactness. Exact Match
+        # is reserved for stronger same-fabric/print/style counterpart evidence.
+        out.append({"key": group_key, "name": f"{label_story} — {label_colour} family set", "match_type": "coordinating",
                     "departments": sorted(set().union(*(depts(p) for p in products))), "occasions": occasions, "why_together": why,
                     "coordination_method": method, "evidence": evidence, "handles": sorted(p["handle"] for p in products), "evidence_detail": details, "rows": rows})
     return out
@@ -317,7 +319,7 @@ async def sync(public):
         cid = str(uuid.uuid5(NS, c["key"]))
         seasons = sorted({s for i in items for s in i.get("seasons", [])})
         doc = {"id": cid, "ext_id": c["key"], "source": SOURCE, "name": f"The Casual Place {c['name']}", "merchant": BRAND, "trusted_store": True, "whom": "kids_only",
-               "match_type": "exact_match", "coordination_method": c.get("coordination_method") or "merchant_explicit_match_prose", "coordination_evidence": c["evidence"],
+               "match_type": c.get("match_type") or "coordinating", "coordination_method": c.get("coordination_method") or "merchant_explicit_match_prose", "coordination_evidence": c["evidence"],
                "departments": c["departments"], "style_codes": sorted({x.get("code") for x in c["evidence_detail"] if x.get("code")}), "evidence_detail": c["evidence_detail"],
                "why_together": c["why_together"], "result_format": "family_set", "occasions": c["occasions"], "occasion": c["occasions"][0] if c["occasions"] else "", "seasons": seasons,
                "item_ids": [i["id"] for i in items], "image": items[0].get("image"), "approved": True, "content_approved": True, "collection_approved": True,
@@ -335,6 +337,8 @@ async def sync(public):
     stale_p = await db.products.update_many({"source": SOURCE, "id": {"$nin": live_handles}, "hidden": {"$ne": True}},
                                             {"$set": {"hidden": True, "stale_at": now_iso(), "stale_reason": "no longer part of a truthful explicit-match candidate"}})
     rep = {"candidates": len(cands), "collections_live": len(keep_collections), "products_mirrored": len(set(keep_products)),
-           "stale_hidden": stale.modified_count, "stale_products_hidden": stale_p.modified_count, "exact_match": len(cands), "coordinating": 0}
+           "stale_hidden": stale.modified_count, "stale_products_hidden": stale_p.modified_count,
+           "exact_match": sum(1 for c in cands if c.get("match_type") == "exact_match"),
+           "coordinating": sum(1 for c in cands if c.get("match_type") == "coordinating")}
     LOG.info("Casual family sync: %s", rep)
     return rep

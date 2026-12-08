@@ -44,6 +44,7 @@ export function Collage({ tiles, name }) {
               <span className="text-[10px] font-semibold text-ink-soft leading-tight line-clamp-2">{tile.name || "Product"}</span>
             </div>
           )}
+          {tile.optional && <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-brand shadow" data-testid="optional-extra-badge">Optional extra</span>}
         </div>
       ))}
     </div>
@@ -120,6 +121,7 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
   const fitList = []; // Fit badges are retired; chart guidance never certifies fit.
   const shownFits = fitList.slice(0, 3);
   const moreFits = fitList.length - shownFits.length;
+  const optionalBreakdown = (deal.extras_count || 0) > 0 && selectedTotal == null && deal.main_outfit_total != null && displayTotal != null;
 
   return (
     <div
@@ -220,11 +222,17 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
             <p className="text-xs font-bold uppercase tracking-wider text-ink-muted" data-testid={`deal-total-label-${id}`}>{totalLabel(deal)}</p>
             {priceVerified ? (
               <>
-                <p className="font-heading font-black text-2xl text-ink" data-testid={`deal-price-${id}`}>${displayTotal.toFixed(2)}</p>
-                {(deal.extras_count || 0) > 0 ? (
-                  <p className="text-[11px] text-ink-muted mt-0.5" data-testid={`deal-subtotals-${id}`}>Main outfits ${Number(deal.main_outfit_total || 0).toFixed(2)} · Optional extras ${Number(deal.extras_total || 0).toFixed(2)}</p>
+                {optionalBreakdown ? (
+                  <div className="space-y-1" data-testid={`deal-price-breakdown-${id}`}>
+                    <p className="text-sm font-bold text-ink" data-testid={`deal-main-price-${id}`}>Main set <span className="font-heading text-xl font-black">${Number(deal.main_outfit_total || 0).toFixed(2)}</span></p>
+                    <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${displayTotal.toFixed(2)}</span></p>
+                    <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} add ${Number(deal.extras_total || 0).toFixed(2)}</p>
+                  </div>
                 ) : (
-                  <p className="text-[11px] text-ink-muted mt-0.5">Verified across {retailerCount} retailer{retailerCount === 1 ? "" : "s"}</p>
+                  <>
+                    <p className="font-heading font-black text-2xl text-ink" data-testid={`deal-price-${id}`}>${displayTotal.toFixed(2)}</p>
+                    <p className="text-[11px] text-ink-muted mt-0.5">Verified across {retailerCount} retailer{retailerCount === 1 ? "" : "s"}</p>
+                  </>
                 )}
               </>
             ) : (

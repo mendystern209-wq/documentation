@@ -73,23 +73,46 @@ ACCESSORY_CATEGORIES = ("socks", "tights", "tights_socks", "hat", "hats", "cap",
 _accessory_rows_memo = {"at": 0.0, "rows": []}
 
 
+def partner_departments(p: dict):
+    """Navigation lanes only from explicit partner feed department/family-member fields."""
+    values = list(p.get("departments") or [])
+    if p.get("department"):
+        values.append(p.get("department"))
+    if p.get("family_member"):
+        values.append(p.get("family_member"))
+    out = []
+    for value in values:
+        key = str(value or "").strip().casefold()
+        lane = {"baby": "Baby", "layette": "Baby", "boys": "Boys", "boy": "Boys", "girls": "Girls", "girl": "Girls",
+                "teens": "Teens", "teen": "Teens", "kids": "Kids / unisex", "children": "Kids / unisex", "unisex": "Kids / unisex"}.get(key)
+        if lane and lane not in out:
+            out.append(lane)
+    return out
+
+
 def external_accessory_row(p: dict):
     """Public catalog shape for an owner-approved partner accessory backed by exact Impact/merchant feed rows."""
     variants = []
     by_sku = p.get("affiliate_urls_by_sku") or {}
-    for index, v in enumerate(p.get("variants") or []):
+    raw_variants = p.get("variants") or []
+    single_variant_product_price = p.get("price") if len(raw_variants) == 1 else None
+    single_variant_original_price = p.get("original_price") if len(raw_variants) == 1 else None
+    for index, v in enumerate(raw_variants):
+        size = str(v.get("size") or "One Size").strip()
+        price_value = v.get("price") if v.get("price") not in (None, "") else single_variant_product_price
         try:
-            cents = money_cents(v.get("price"))
+            cents = money_cents(price_value)
         except (ValueError, ArithmeticError):
             cents = 0
         if cents <= 0:
             continue
-        sku = str(v.get("sku") or "").strip()
-        size = str(v.get("size") or "One Size").strip()
+        sku = str(v.get("sku") or (p.get("sku") if len(raw_variants) == 1 else "") or "").strip()
+        availability = v.get("availability") or (p.get("stock_by_size") or {}).get(size) or p.get("availability")
+        original_price_value = v.get("original_price") if v.get("original_price") not in (None, "") else single_variant_original_price
         variants.append({
             "id": f"impact:{sku or p.get('id')}:{index}", "sku": sku, "size": size,
-            "price": cents / 100, "available": v.get("availability") == "in_stock",
-            **({"original_price": money_cents(v.get("original_price")) / 100} if v.get("original_price") else {}),
+            "price": cents / 100, "available": availability == "in_stock",
+            **({"original_price": money_cents(original_price_value) / 100} if original_price_value not in (None, "") else {}),
             "affiliate_url": v.get("affiliate_url") or by_sku.get(sku) or p.get("affiliate_url"),
             "availability_source": "partner_catalog",
         })
@@ -101,7 +124,7 @@ def external_accessory_row(p: dict):
         "merchant": p.get("merchant") or p.get("retailer") or "PatPat",
         "canonical_url": p.get("canonical_url"), "description": p.get("description") or "",
         "category": p.get("category") or "accessories", "clothing_type": p.get("clothing_type") or p.get("category") or "accessories",
-        "departments": p.get("departments") or [], "occasions": [], "season": "",
+        "departments": partner_departments(p), "occasions": [], "season": "",
         "variants": variants,
     }
     row = apply_display_category(dict(base), {**p, "title": base["title"], "category": p.get("category") or "accessories", "clothing_type": base["clothing_type"]})
@@ -761,7 +784,12 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
             else:
                 out.sort(key=lambda m: (not m[2].get("shopping_ready"), m[2]["title"].casefold(), m[2]["handle"]))
         if sort.startswith("price_"):
-            out.sort(key=lambda m: (m[0] is None, m[0] if m[0] is not None else 0, m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
+            # Missing merchant prices are unknown, not expensive/free: they always stay after priced rows.
+            priced = [m for m in out if m[0] is not None]
+            unpriced = [m for m in out if m[0] is None]
+            priced.sort(key=lambda m: (m[0], m[2]["title"], m[2]["handle"]), reverse=sort == "price_desc")
+            unpriced.sort(key=lambda m: (m[2]["title"], m[2]["handle"]))
+            out = priced + unpriced
         elif sort == "name":
             out.sort(key=lambda m: (m[2]["title"].casefold(), m[2]["handle"]))
         return out
