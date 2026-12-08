@@ -99,8 +99,11 @@ def garment_subtype(title):
     best = None
     for label, pattern in _SUBTYPE_PATTERNS:
         matches = list(re.finditer(pattern, base, re.I))
-        if matches and (best is None or matches[-1].start() > best[0]):
-            best = (matches[-1].start(), label)
+        if matches:
+            m = matches[-1]
+            rank = (len(m.group(0)), m.start())
+            if best is None or rank > best[0]:
+                best = (rank, label)
     return best[1] if best else ""
 
 
