@@ -1354,6 +1354,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     chart_idx = await _approved_chart_index()
     for it in items:
         it["chart_covered"] = _chart_covers(it, chart_idx)
+        it["optional"] = _is_accessory(it)
         rc = it.get("retailer_check") or {}
         it["destination_ok"] = rc.get("status") != "destination_invalid" and bool(re.match(r"^https?://", str(it.get("canonical_url") or it.get("source_url") or "")))
         it["verified_at"] = rc.get("at") if rc.get("status") == "verified" else None  # honest per-piece retailer verification time
@@ -1369,15 +1370,25 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     extras = [it for it in items if _is_accessory(it)]
     _variant = lambda it: it.get("retailer_variant_id") or f"{it.get('canonical_url') or it.get('id')}|{it.get('size') or ''}"
     _parent = lambda it: it.get("retailer_product_id") or it.get("retailer_handle") or it.get("canonical_url") or it.get("id")
+    def extra_applicable(it):
+        if not (isinstance(it.get("price"), (int, float)) and it.get("price") > 0 and not _item_dead(it)):
+            return False
+        if not target_children:
+            return True
+        return any(_child_qualifies(ch, it, True)[0] for ch in target_children)
+
+    applicable_extras = [it for it in extras if extra_applicable(it)]
     counts = {
         "placement_count": product_count,
         "main_outfit_count": len(mains),
         "extras_count": len(extras),
+        "extras_applicable_count": len(applicable_extras),
         "distinct_variant_count": len({_variant(it) for it in items}),
         "distinct_parent_count": len({_parent(it) for it in items}),
         "family_member_count": len({(it.get("family_member") or "").strip().lower() for it in mains if (it.get("family_member") or "").strip()}),
         "main_outfit_total": round(sum(float(it.get("price") or 0) for it in mains), 2),
         "extras_total": round(sum(float(it.get("price") or 0) for it in extras), 2),
+        "extras_applicable_total": round(sum(float(it.get("price") or 0) for it in applicable_extras), 2),
         "all_items_required": len(extras) == 0,
     }
 
@@ -1454,9 +1465,16 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
         selected_items = [by_id.get(str(r.get("product_id"))) for r in selected_rows]
         selected_items = [it for it in selected_items if it]
         if selected_items:
-            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in selected_items[:4]]
+            selected_ids = {str(it.get("id")) for it in selected_items}
+            visual_items = list(selected_items) + [it for it in extras if str(it.get("id")) not in selected_ids]
+            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in visual_items[:4]]
             card["selected_piece_count"] = len(selected_rows)
             card["selected_total_price"] = cov["total_price"]
+        if cov["total_price"] is not None:
+            card["selected_optional_extras_count"] = len(applicable_extras)
+            card["selected_optional_extra_ids"] = [str(it.get("id")) for it in applicable_extras]
+            card["selected_optional_extras_total"] = round(sum(float(it.get("price") or 0) for it in applicable_extras), 2)
+            card["selected_with_optional_total_price"] = round(cov["total_price"] + sum(float(it.get("price") or 0) for it in applicable_extras), 2)
     return card
 
 

@@ -81,6 +81,7 @@ export default function DealPage() {
   const isColl = deal.kind === "collection";
   const matchDeal = isColl && location.state?.matchDeal?.id === id ? location.state.matchDeal : null;
   const selectedTotal = matchDeal?.coverage_total_price ?? matchDeal?.budget_summary?.selected_total;
+  const selectedCoreTotal = matchDeal?.selected_total_price ?? matchDeal?.coverage_total_price ?? matchDeal?.budget_summary?.outfits_total;
   const detailDeal = matchDeal ? { ...deal, per_child_coverage: matchDeal.per_child_coverage, selected_child_count: matchDeal.selected_child_count, qualified_child_count: matchDeal.qualified_child_count } : deal;
   const items = isColl ? (deal.items || []) : [];
   const title = isColl ? deal.name : deal.title;
@@ -144,8 +145,14 @@ export default function DealPage() {
         ],
       }
     : { "@context": "https://schema.org", "@graph": [breadcrumb] };
-  const extrasCount = deal.extras_count || 0;
-  const priceLabel = selectedTotal != null ? "Your selected family total" : "Collection total";
+  const optionalCount = matchDeal?.selected_optional_extras_count ?? deal.extras_count;
+  const mainOutfitPrice = selectedCoreTotal ?? deal.main_outfit_total;
+  const optionalExtrasPrice = Number((matchDeal?.selected_optional_extras_total ?? deal.extras_applicable_total ?? deal.extras_total) || 0);
+  const withOptionalPrice = mainOutfitPrice != null ? Number((Number(mainOutfitPrice) + optionalExtrasPrice).toFixed(2)) : null;
+  const showOptionalBreakdown = isColl && (optionalCount || 0) > 0 && mainOutfitPrice != null && withOptionalPrice != null;
+  const applicableOptionalIds = new Set(matchDeal?.selected_optional_extra_ids || []);
+  const optionalUnavailableForSelection = (it) => !!(matchDeal && it.optional && !applicableOptionalIds.has(String(it.id)));
+  const priceLabel = showOptionalBreakdown ? "Straightforward set pricing" : (selectedTotal != null ? "Your selected family total" : "Collection total");
   const verifiedDate = deal.last_verified ? new Date(deal.last_verified).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }) : "";
 
   const openPurchase = () => {
@@ -165,7 +172,7 @@ export default function DealPage() {
       <div className="bg-white rounded-3xl border border-line shadow-card overflow-hidden">
         {isColl && items.length > 1 ? (
           <div className="relative" data-testid="deal-image-stage">
-            <Collage tiles={items.map((it) => ({ id: it.id, name: it.name || it.title, color: it.color, image: it.image }))} name={title} />
+            <Collage tiles={items.map((it) => ({ id: it.id, name: it.name || it.title, color: it.color, image: it.image, optional: !!it.optional }))} name={title} />
             {deal.category && (
               <span className="absolute top-4 right-4 bg-white/90 backdrop-blur text-ink text-xs font-bold px-2.5 py-1 rounded-full flex items-center gap-1"><Layers size={12} /> {deal.category}</span>
             )}
@@ -189,13 +196,18 @@ export default function DealPage() {
           {price != null && price > 0 && (
             <div className="mt-3">
               {isColl && <p className="text-xs font-bold uppercase tracking-wider text-ink-muted" data-testid="deal-total-label">{priceLabel}</p>}
-              <div className="flex items-baseline gap-2">
-                <span className="font-heading font-black text-3xl text-ink" data-testid="deal-total-price">${Number(price).toFixed(2)}</span>
-                <span className="text-xs font-bold text-ink-muted" data-testid="deal-currency">{deal.currency || (items[0] && items[0].currency) || "USD"}</span>
-                {!isColl && deal.was > 0 && <span className="text-ink-muted line-through">${deal.was.toFixed(2)}</span>}
-              </div>
-              {isColl && extrasCount > 0 && (
-                <p className="text-xs text-ink-soft mt-1 font-semibold" data-testid="deal-subtotals">Main outfits ${Number(deal.main_outfit_total || 0).toFixed(2)} · Optional extras ${Number(deal.extras_total || 0).toFixed(2)}</p>
+              {showOptionalBreakdown ? (
+                <div className="space-y-1.5" data-testid="deal-price-breakdown">
+                  <p className="text-sm font-bold text-ink" data-testid="deal-main-price">Main set <span className="font-heading text-2xl font-black">${Number(mainOutfitPrice).toFixed(2)}</span></p>
+                  <p className="text-sm font-bold text-ink" data-testid="deal-full-price">With optional extra{(optionalCount || 0) === 1 ? "" : "s"} <span className="font-heading text-2xl font-black">${withOptionalPrice.toFixed(2)}</span></p>
+                  <p className="text-xs text-ink-soft font-semibold" data-testid="deal-subtotals">Optional extra{(optionalCount || 0) === 1 ? "" : "s"} add ${optionalExtrasPrice.toFixed(2)}{matchDeal ? " when exact availability is shown for your selection" : ""}</p>
+                </div>
+              ) : (
+                <div className="flex items-baseline gap-2">
+                  <span className="font-heading font-black text-3xl text-ink" data-testid="deal-total-price">${Number(price).toFixed(2)}</span>
+                  <span className="text-xs font-bold text-ink-muted" data-testid="deal-currency">{deal.currency || (items[0] && items[0].currency) || "USD"}</span>
+                  {!isColl && deal.was > 0 && <span className="text-ink-muted line-through">${deal.was.toFixed(2)}</span>}
+                </div>
               )}
               {isColl && <p className="text-xs text-ink-muted mt-1" data-testid="deal-total-disclaimer">Total recomputed from today's member prices at the retailer; prices and stock may change — confirm on the retailer's site before buying.</p>}
               {isColl && <p className="text-xs text-ink-muted mt-0.5" data-testid="deal-counts">{countsLine(detailDeal)}</p>}
@@ -266,8 +278,13 @@ export default function DealPage() {
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {items.map((it) => (
                   <div key={it.id} data-testid={`collection-piece-${it.id}`} className="rounded-2xl border border-line overflow-hidden bg-white">
-                    <ImageStage src={optimizedImage(it.image, 500)} alt={`${it.name || it.title}${it.color ? ` — ${it.color}` : ""}`} ratio="portrait" pad="p-2" testid={`piece-image-${it.id}`} />
+                    <ImageStage src={optimizedImage(it.image, 500)} alt={`${it.name || it.title}${it.color ? ` — ${it.color}` : ""}`} ratio="portrait" pad="p-2" testid={`piece-image-${it.id}`}>
+                      {it.optional && <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-brand shadow" data-testid={`piece-optional-${it.id}`}>Optional extra</span>}
+                    </ImageStage>
                     <p className="p-2.5 pb-1 text-xs font-semibold text-ink leading-snug line-clamp-2" data-testid={`piece-title-${it.id}`}>{it.retailer_title || it.name || it.title}</p>
+                    {optionalUnavailableForSelection(it) && (
+                      <p className="mx-2.5 mb-1 rounded-lg bg-cream px-2 py-1 text-[10px] font-bold text-ink-muted" data-testid={`piece-optional-unavailable-${it.id}`}>Optional piece — no exact size shown for your current selection</p>
+                    )}
                     {it.match_evidence && (
                       <p className="px-2.5 pb-1 text-[10px] italic text-ink-soft leading-snug line-clamp-3" data-testid={`piece-match-evidence-${it.id}`}>“{it.match_evidence}”</p>
                     )}

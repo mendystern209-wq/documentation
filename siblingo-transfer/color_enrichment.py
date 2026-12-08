@@ -18,7 +18,7 @@ from db import db
 
 LOG = logging.getLogger("siblingo.color-enrichment")
 FAMILIES = ["red", "pink", "orange", "yellow", "green", "blue", "navy", "purple", "brown", "beige", "white", "black", "gray"]
-ANALYZER_VERSION = "pixel-family-v2"
+ANALYZER_VERSION = "pixel-family-v4-shape"
 CENTERS = {
     "red": (178, 34, 48), "pink": (232, 112, 160), "orange": (226, 116, 38),
     "yellow": (232, 194, 48), "green": (52, 132, 76), "blue": (52, 102, 190),
@@ -119,9 +119,9 @@ def _nearest_family(r, g, b):
         return "brown"
     if 0.035 <= h < 0.15 and s < 0.55 and v > 0.5:
         return "beige"
-    if h < 0.035 or h >= 0.93:
+    if h < 0.035 or h >= 0.965:
         return "red"
-    if 0.84 <= h < 0.93:
+    if 0.84 <= h < 0.965:
         if s < 0.55 and h < 0.92:
             return "pink" if v > 0.75 else "purple"
         return "pink" if s < 0.72 or v > 0.58 else "purple"
@@ -136,16 +136,63 @@ def _nearest_family(r, g, b):
     return "purple"
 
 
+def _component_stats(points, width, height):
+    """Shape evidence for one color family. A tiny isolated tag/logo is localized, while a thin
+    stripe, piping, or repeated design line is elongated or spread across the garment."""
+    remaining = set(points)
+    components = []
+    while remaining:
+        start = remaining.pop()
+        stack = [start]
+        xs, ys = [start[0]], [start[1]]
+        size = 0
+        while stack:
+            x, y = stack.pop()
+            size += 1
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    nxt = (x + dx, y + dy)
+                    if nxt in remaining:
+                        remaining.remove(nxt)
+                        stack.append(nxt)
+                        xs.append(nxt[0])
+                        ys.append(nxt[1])
+        bw, bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        components.append({"size": size, "width": bw, "height": bh, "fill": size / float(bw * bh)})
+    all_x = [p[0] for p in points]
+    all_y = [p[1] for p in points]
+    span_w = (max(all_x) - min(all_x) + 1) / float(width)
+    span_h = (max(all_y) - min(all_y) + 1) / float(height)
+    elongated = any(
+        (c["width"] / float(width) >= 0.28 and c["height"] / float(height) <= 0.22)
+        or (c["height"] / float(height) >= 0.28 and c["width"] / float(width) <= 0.22)
+        or ((c["width"] / float(width) >= 0.28 or c["height"] / float(height) >= 0.28) and c["fill"] < 0.38)
+        for c in components
+    )
+    spread_pattern = len(components) >= 2 and (span_w >= 0.28 or span_h >= 0.28)
+    return {
+        "components": len(components),
+        "span_w": round(span_w, 3),
+        "span_h": round(span_h, 3),
+        "design_line": bool(elongated or spread_pattern),
+    }
+
+
 def analyze_image_bytes(content):
-    """Return up to three color families with rough pixel shares; background is excluded conservatively."""
+    """Return up to three color families with rough pixel shares; background is excluded conservatively.
+    Small isolated tags/logos are ignored, while thin continuous/repeated design lines can count as accents."""
     try:
         img = Image.open(BytesIO(content)).convert("RGBA")
     except Exception:
         return []
     img.thumbnail((96, 96))
+    width, height = img.size
     counts = {}
     sums = {}
-    for r, g, b, a in img.getdata():
+    points_by_family = {}
+    for idx, (r, g, b, a) in enumerate(img.getdata()):
         if a < 140:
             continue
         mx, mn = max(r, g, b), min(r, g, b)
@@ -155,6 +202,8 @@ def analyze_image_bytes(content):
             continue
         family = _nearest_family(r, g, b)
         counts[family] = counts.get(family, 0) + 1
+        x, y = idx % width, idx // width
+        points_by_family.setdefault(family, []).append((x, y))
         sr, sg, sb = sums.get(family, (0, 0, 0))
         sums[family] = (sr + r, sg + g, sb + b)
     total = sum(counts.values())
@@ -163,10 +212,15 @@ def analyze_image_bytes(content):
     rows = []
     for family, count in sorted(counts.items(), key=lambda x: -x[1]):
         share = count / total
-        if share < 0.055 or (family in ("gray", "black", "white") and share < 0.1):
+        shape = _component_stats(points_by_family[family], width, height)
+        neutral = family in ("gray", "black", "white")
+        base_threshold = 0.1 if neutral else 0.055
+        line_threshold = 0.012
+        significant = share >= base_threshold or ((not neutral) and share >= line_threshold and shape["design_line"])
+        if not significant:
             continue
         sr, sg, sb = sums[family]
-        rows.append({"family": family, "share": round(share, 3), "hex": "#%02x%02x%02x" % (sr // count, sg // count, sb // count)})
+        rows.append({"family": family, "share": round(share, 3), "hex": "#%02x%02x%02x" % (sr // count, sg // count, sb // count), **shape})
         if len(rows) == 3:
             break
     for i, row in enumerate(rows):

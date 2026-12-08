@@ -122,10 +122,11 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
   const fitList = []; // Fit badges are retired; chart guidance never certifies fit.
   const shownFits = fitList.slice(0, 3);
   const moreFits = fitList.length - shownFits.length;
+  const optionalCount = deal.selected_optional_extras_count ?? deal.extras_count;
   const breakdownMainTotal = selectedCoreTotal ?? deal.main_outfit_total;
-  const breakdownExtrasTotal = Number(deal.extras_total || 0);
+  const breakdownExtrasTotal = Number((deal.selected_optional_extras_total ?? deal.extras_applicable_total ?? deal.extras_total) || 0);
   const breakdownFullTotal = breakdownMainTotal != null ? Number((Number(breakdownMainTotal) + breakdownExtrasTotal).toFixed(2)) : null;
-  const optionalBreakdown = (deal.extras_count || 0) > 0 && breakdownMainTotal != null && breakdownFullTotal != null;
+  const optionalBreakdown = (optionalCount || 0) > 0 && breakdownMainTotal != null && breakdownFullTotal != null;
 
   return (
     <div
@@ -229,8 +230,8 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
                 {optionalBreakdown ? (
                   <div className="space-y-1" data-testid={`deal-price-breakdown-${id}`}>
                     <p className="text-sm font-bold text-ink" data-testid={`deal-main-price-${id}`}>Main set <span className="font-heading text-xl font-black">${Number(breakdownMainTotal || 0).toFixed(2)}</span></p>
-                    <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${breakdownFullTotal.toFixed(2)}</span></p>
-                    <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} add ${breakdownExtrasTotal.toFixed(2)}</p>
+                    <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(optionalCount || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${breakdownFullTotal.toFixed(2)}</span></p>
+                    <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(optionalCount || 0) === 1 ? "" : "s"} add ${breakdownExtrasTotal.toFixed(2)}</p>
                   </div>
                 ) : (
                   <>

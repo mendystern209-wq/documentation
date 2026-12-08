@@ -632,7 +632,11 @@ def _hex_shade_close(target, actual):
     # match a gray/white garment merely because their brightness values happen to be close.
     if ts < 0.12 or asat < 0.12:
         return ts < 0.12 and asat < 0.12 and abs(tv - avv) <= 0.24
-    return hue_gap <= 0.065 and abs(ts - asat) <= 0.34 and abs(tv - avv) <= 0.26
+    # Exact-shade evidence must stay inside the same broad color family once both colors are
+    # clearly saturated: a bright pink target is not a red garment, and navy is not black.
+    if ts >= 0.22 and asat >= 0.22 and _hex_family(target) != _hex_family(actual):
+        return False
+    return hue_gap <= 0.045 and abs(ts - asat) <= 0.28 and abs(tv - avv) <= 0.22
 
 
 def _hex_family(colour):
@@ -648,10 +652,19 @@ def _role_pixels(p, role):
 def _colour_role_match(p, role, colour, text):
     if not _is_hex_colour(colour):
         return colour in text
+    target_family = _hex_family(colour)
+    merchant = [str(x).casefold() for x in (((p.get("color_details") or {}).get("merchant_families")) or [])]
+    # Merchant color words are primary evidence. Pixel analysis may support an exact shade,
+    # but it must not override a merchant main color (stripe averages can otherwise make
+    # burgundy/white look pink or mint/gray look like another color).
+    if role == "main" and merchant and merchant[0] != target_family:
+        return False
+    if role == "accent" and len(merchant) > 1 and target_family not in merchant[1:]:
+        return False
     pixels = _role_pixels(p, role)
     if pixels:
         return any(_hex_shade_close(colour, str(pix.get("hex") or "").casefold()) for pix in pixels)
-    return _hex_family(colour) in text
+    return target_family in text
 
 
 def _colour_match(p, wanted):
