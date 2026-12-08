@@ -42,7 +42,13 @@ def _size_sort_key(label):
 
 
 def _facets(items):
-    sizes = sorted({s for i in items for s in (i.get("sale") or {}).get("sizes") or [] if s}, key=_size_sort_key)
+    import lulu_ingest
+    size_labels = {}
+    for i in items:
+        for size in (i.get("sale") or {}).get("sizes") or []:
+            if size:
+                size_labels[lulu_catalog.size_filter_key(size)] = lulu_ingest.display_size(size).upper()
+    sizes = sorted(size_labels.values(), key=_size_sort_key)
     return {
         "occasions": sorted({o for i in items for o in (i.get("occasions") or []) if o}),
         "departments": sorted({d for i in items for d in (i.get("departments") or []) if d}),
@@ -63,7 +69,8 @@ def _matches_size(item, wanted):
 @router.get("/browse")
 async def browse(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "",
                  size: str = Query("", max_length=400), in_stock: bool = False, store: str = Query("", max_length=80),
-                 colors: str = Query("", max_length=160), max_price: str = "", sort: str = "percent"):
+                 colors: str = Query("", max_length=160), max_price: str = "", sort: str = "percent",
+                 page: int = Query(1, ge=1), limit: int = Query(48, ge=1, le=96)):
     lulu = lulu_catalog.verified_sales()
     items = [{"id": i["handle"], "url": i["canonical_url"], **i} for i in lulu["items"]]
     patpat, patpat_checked = await _patpat_markdowns()
@@ -101,13 +108,16 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
     else:
         items.sort(key=lambda i: -i["sale"]["discount_percent"])
 
+    total = len(items)
+    start = (page - 1) * limit
+    page_items = items[start:start + limit]
     extra_merchants = sorted({i.get("retailer") for i in items if i.get("retailer") and i.get("retailer") not in {"Lulu Kids Clothing", "PatPat"}})
     sources = [{"merchant": "Lulu Kids Clothing", "method": "live store price + compare-at check", "checked": lulu["checked"], "total": lulu["total"], "refreshing": lulu["refreshing"], "last_refresh": lulu["last_refresh"]},
                {"merchant": "PatPat", "method": "official partner catalog rows (exact SKUs)", "checked": len(patpat), "last_refresh": patpat_checked}]
     for merchant in extra_merchants:
         merchant_items = [i for i in items if i.get("retailer") == merchant]
         sources.append({"merchant": merchant, "method": "live store price + compare-at check", "checked": len(merchant_items), "last_refresh": max((i.get("checked_at") or "" for i in merchant_items), default=None)})
-    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": items, "count": len(items), "facets": facets,
+    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets,
             "sources": sources,
             "empty_reason": None if items else ("Lulu's live price check is still running — markdowns appear as sizes are verified." if lulu["refreshing"] and lulu["checked"] < lulu["total"]
                                                 else "No verified markdowns match right now. We only list a sale when the store itself shows a lower price than its regular price on an in-stock size.")})

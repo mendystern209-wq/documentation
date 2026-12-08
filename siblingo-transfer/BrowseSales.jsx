@@ -135,18 +135,19 @@ export default function BrowseSales() {
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
-  const update = (key, value) => setFilters((f) => ({ ...f, [key]: value }));
+  const [page, setPage] = useState(1);
+  const update = (key, value) => { setPage(1); setFilters((f) => ({ ...f, [key]: value })); };
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setErr("");
-    api.get("/on-sale/browse", { params: filters, signal: controller.signal })
+    api.get("/on-sale/browse", { params: { ...filters, page, limit: 48 }, signal: controller.signal })
       .then(({ data }) => setD(data))
       .catch((e) => { if (e.code !== "ERR_CANCELED") setErr("Could not load verified sales right now."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [filters]);
+  }, [filters, page]);
 
   const facets = d?.facets || { occasions: [], departments: [], categories: [], seasons: [], stores: [], sizes: [] };
   const selectRow = [["occasion", "Occasion", facets.occasions], ["department", "Shopping for", facets.departments], ["category", "Clothing", facets.categories], ["season", "Season", facets.seasons], ["store", "Store", facets.stores]];
@@ -173,7 +174,7 @@ export default function BrowseSales() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={(e) => update("in_stock", e.target.checked)} />Only sizes marked available</label>
           <p className="text-xs text-ink-soft">No filter or color selected means all verified sale items are shown.</p>
-          <button type="button" onClick={() => setFilters(blank)} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
+          <button type="button" onClick={() => { setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
         </div>
       </section>}
 
@@ -199,6 +200,13 @@ export default function BrowseSales() {
               </li>
             ))}
           </ul>
+          {d.pages > 1 && (
+            <nav className="mt-6 flex items-center justify-center gap-3" aria-label="Sale pages" data-testid="browse-sales-pagination">
+              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} data-testid="browse-sales-prev" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">Previous</button>
+              <span className="text-sm font-semibold text-ink-soft" data-testid="browse-sales-page-label">Page {d.page} of {d.pages}</span>
+              <button type="button" disabled={page >= d.pages} onClick={() => setPage((p) => Math.min(d.pages, p + 1))} data-testid="browse-sales-next" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">Next</button>
+            </nav>
+          )}
         </>
       )}
     </div>
