@@ -8,7 +8,7 @@ import { RainbowColorPicker } from "../components/FamilyFilterPanel";
 const field = "w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const statusCopy = {
-  available: ["Available when checked", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+  available: ["Available when last checked", "bg-emerald-50 text-emerald-700 border-emerald-200"],
   unknown: ["Check availability", "bg-amber-50 text-amber-800 border-amber-200"],
   unavailable: ["Sold out", "bg-red-50 text-red-700 border-red-200"],
 };
@@ -130,7 +130,7 @@ export default function ItemSizeSearch() {
         <p className="text-xs text-ink-muted">Exact labels only — parents choose the final size.</p>
       </div>
       {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description. If the merchant prints a range label such as 7/8, entering either printed size can find it; the result still shows the merchant label exactly.</div>}
-      <ResultSection title="Available in this size" results={available} />
+      <ResultSection title="Available in this size when last checked" results={available} />
       <ResultSection title="Exact size found — availability needs checking" results={unknown} />
       {unavailable.length > 0 && <details className="rounded-2xl border border-line bg-white p-4"><summary className="cursor-pointer font-bold text-ink">Sold-out exact matches ({unavailable.length})</summary><div className="pt-4"><ResultSection title="Sold out" results={unavailable} muted /></div></details>}
       <div className="rounded-2xl bg-blush border border-line p-4 text-sm text-ink-soft">{(data.notes || []).map(n => <p key={n}>{n}</p>)}</div>

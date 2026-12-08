@@ -241,7 +241,10 @@ async def reload_catalog():
         import lulu_family
         fam = await lulu_family.sync(SHOPPABLE)  # truthful cross-department family candidates → ordinary matching
         import casual_family
-        fam = {"lulu": fam, "casual": await casual_family.sync(SHOPPABLE)}
+        casual_fam = await casual_family.sync(SHOPPABLE)
+        import casual_sleepwear
+        casual_sleep = await casual_sleepwear.sync(SHOPPABLE)
+        fam = {"lulu": fam, "casual": casual_fam, "casual_sleepwear": casual_sleep}
     return {"seed": len(SEED_PRODUCTS), "ingested": len(extra), "public": len(PUBLIC), "family": fam}
 MERCHANT_BRAND = "Lulu Kids Clothing"
 FRESH_FOR = timedelta(hours=26)

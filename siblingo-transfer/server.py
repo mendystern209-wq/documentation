@@ -2884,7 +2884,10 @@ async def create_saved_search(data: SavedSearchInput, user: dict = Depends(get_c
     if data.sms_alerts and (not user.get("phone_verified") or user.get("phone_verified_number") != phone):
         raise HTTPException(400, "Verify this mobile number in Know Me before turning on text alerts.")
     sig = _search_signature(kind, data.filters)
-    existing = await db.saved_searches.find_one({"user_id": str(user["_id"]), "signature": sig})
+    # Legacy rows may predate stored signatures; compare their normalized filters too so an old
+    # equivalent watch cannot keep spawning duplicate active rows.
+    existing_rows = await db.saved_searches.find({"user_id": str(user["_id"]), "kind": kind}).to_list(200)
+    existing = next((s for s in existing_rows if (s.get("signature") or _search_signature(kind, s.get("filters") or {})) == sig), None)
     if existing:
         return {**_saved_search_public(existing), "duplicate": True}
     email_opt_in = bool(user.get("email_alerts_default")) if data.email_alerts is None else bool(data.email_alerts)
