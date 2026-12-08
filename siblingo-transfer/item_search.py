@@ -57,7 +57,9 @@ def color_matches(text, color, merchant_families=None, pixels=None):
         return True
     explicit = [str(family) for family in (merchant_families or []) if str(family).strip()]
     if explicit:
-        return any(same_color_family(family, color) for family in explicit)
+        # Search by the garment's dominant/first merchant color; accent colors remain visible evidence
+        # but do not make a mostly different-colored garment a result for that accent.
+        return same_color_family(explicit[0], color)
     main_pixels = [px for px in (pixels or []) if str((px or {}).get("role") or "").casefold() == "main"]
     if not main_pixels and pixels:
         main_pixels = sorted((px for px in pixels if isinstance(px, dict)), key=lambda px: float(px.get("share") or 0), reverse=True)[:1]
@@ -80,7 +82,7 @@ def exact_variant_color_match(variant, color):
         families = []
     if not families:
         return None
-    return any(same_color_family(family, color) for family in families)
+    return same_color_family(families[0], color)
 
 COLOR_TOKENS = {
     "black", "blue", "brown", "burgundy", "cream", "gold", "gray", "grey", "green",

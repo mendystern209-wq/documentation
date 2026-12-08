@@ -72,18 +72,32 @@ def _now():
 
 
 def merchant_families(text):
+    """Ordered merchant color evidence, longest/non-overlapping phrases first in source order."""
     original = text or ""
-    text = original.casefold()
-    found = []
-    for alias, family in sorted(ALIASES.items(), key=lambda x: -len(x[0])):
-        if re.search(r"(?<![a-z])" + re.escape(alias) + r"(?![a-z])", text) and family not in found:
-            found.append(family)
+    lower = original.casefold()
     upper = original.upper()
-    for token, families in sorted(COLOR_TOKEN_FAMILIES.items(), key=lambda x: -len(x[0])):
-        if re.search(r"(?<![A-Z0-9])" + re.escape(token) + r"(?![A-Z0-9])", upper):
-            for family in families:
-                if family not in found:
-                    found.append(family)
+    matches = []
+    for alias, family in ALIASES.items():
+        pattern = r"(?<![a-z])" + re.escape(alias) + r"(?![a-z])"
+        for match in re.finditer(pattern, lower):
+            matches.append((match.start(), match.end(), [family]))
+    for token, families in COLOR_TOKEN_FAMILIES.items():
+        pattern = r"(?<![A-Z0-9])" + re.escape(token) + r"(?![A-Z0-9])"
+        for match in re.finditer(pattern, upper):
+            matches.append((match.start(), match.end(), list(families)))
+    matches.sort(key=lambda row: (row[0], -(row[1] - row[0])))
+    selected = []
+    occupied = []
+    for start, end, families in matches:
+        if any(start < old_end and end > old_start for old_start, old_end in occupied):
+            continue
+        selected.append((start, end, families))
+        occupied.append((start, end))
+    found = []
+    for _, _, families in sorted(selected, key=lambda row: row[0]):
+        for family in families:
+            if family not in found:
+                found.append(family)
     return found
 
 
