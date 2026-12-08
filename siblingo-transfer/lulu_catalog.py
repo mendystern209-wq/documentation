@@ -310,7 +310,16 @@ def sale_summary(variants, verified):
     """Exact store markdown (compare-at > price on an in-stock, live-checked size). None when nothing verified."""
     if not verified:
         return None
-    on = [v for v in variants if v.get("compare_at") and v.get("available") is True and positive_price(v.get("price"))]
+
+    def real_markdown(v):
+        try:
+            return (v.get("available") is True and positive_price(v.get("price"))
+                    and v.get("compare_at") is not None
+                    and money_cents(v.get("compare_at")) > money_cents(v.get("price")))
+        except (ValueError, ArithmeticError):
+            return False
+
+    on = [v for v in variants if real_markdown(v)]
     if not on:
         return None
     best = max(on, key=lambda v: money_cents(v["compare_at"]) - money_cents(v["price"]))
@@ -325,7 +334,7 @@ def verified_sales():
         inv = _cache.get(handle)
         if not inv or inv.get("removed"):
             continue
-        sale = sale_summary(inv.get("variants") or [], fresh(inv.get("checked_at")))
+        sale = sale_summary([_display_variant(v) for v in (inv.get("variants") or [])], fresh(inv.get("checked_at")))
         if sale:
             pub = public_product(handle)
             out.append({k: pub.get(k) for k in ("handle", "title", "image_url", "canonical_url", "retailer", "departments", "category", "occasions", "season", "color", "colors", "color_details")} | {"sale": sale, "checked_at": inv.get("checked_at")})

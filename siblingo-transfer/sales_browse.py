@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 from db import db
 import re
 import lulu_catalog
+import merchant_sizes
 
 router = APIRouter(prefix="/api/on-sale")
 EXCLUDED_MERCHANTS = {"leveret"}
@@ -63,7 +64,7 @@ def _matches_size(item, wanted):
     if not wanted:
         return True
     have = {lulu_catalog.size_filter_key(s) for s in (item.get("sale") or {}).get("sizes") or [] if s}
-    return bool(have & wanted)
+    return any(merchant_sizes.matches(w, h) for w in wanted for h in have)
 
 
 @router.get("/browse")
