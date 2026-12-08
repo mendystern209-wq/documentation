@@ -96,6 +96,7 @@ def token_form(token):
         "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
         "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
         "blouses": "blouse", "tops": "top", "pjs": "pajama", "pj": "pajama", "swimsuits": "swimsuit",
+        "shabbos": "shabbos", "shabbas": "shabbas",
     }.get(token)
     if plural:
         return plural
@@ -201,6 +202,12 @@ def garment_type_ok(product, constraint, query_tokens=None):
     return False
 
 
+OCCASION_CONTEXT_TOKENS = {
+    "shabbos", "shabbat", "shabbas", "yom", "tov", "weekday", "school", "wedding",
+    "formal", "play", "everyday",
+}
+
+
 GARMENT_TOKEN_SYNONYMS = {
     "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby"},
     "blouse": {"blouse", "shirt", "top"},
@@ -229,7 +236,7 @@ def relevance(query, text):
     # Treat gray/grey as the same shopper color intent.
     if "grey" in q or "gray" in q:
         q = (q | {"gray", "grey"}) if ({"gray", "grey"} & q) else q
-    core = q - COLOR_TOKENS
+    core = q - COLOR_TOKENS - OCCASION_CONTEXT_TOKENS
     requested_colors = q & COLOR_TOKENS
     matched_colors = requested_colors & t
     if core:
@@ -245,6 +252,8 @@ def relevance(query, text):
         if requested_colors and not matched_colors:
             return min(score, 0.44)
         return score
+    if not (q - OCCASION_CONTEXT_TOKENS):
+        return 0.0
     overlap = sum(1 for token in q if token_match(token, t)) / len(q)
     phrase_bonus = 0.2 if query.casefold().strip() in (text or "").casefold() else 0.0
     return min(1.0, overlap + phrase_bonus)
