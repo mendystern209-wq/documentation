@@ -76,7 +76,7 @@ def _matches_size(item, wanted):
 @router.get("/browse")
 async def browse(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "", lane: str = Query("", max_length=40), section_world: str = Query("", max_length=60), subcategory: str = Query("", max_length=60),
                  size: str = Query("", max_length=400), in_stock: bool = False, store: str = Query("", max_length=80),
-                 colors: str = Query("", max_length=160), max_price: str = "", sort: str = "percent",
+                 colors: str = Query("", max_length=160), max_price: str = "", sort: str = "percent", compare: bool = False,
                  page: int = Query(1, ge=1), limit: int = Query(48, ge=1, le=96)):
     lulu = lulu_catalog.verified_sales()
     items = [_with_optional_product_fields({"id": i["handle"], "url": i["canonical_url"], **i}, i) for i in lulu["items"]]
@@ -138,6 +138,12 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
                 lane_items.append(i)
             color_split.append({"role": role, "color": colour, "total": len(lane_items), "items": lane_items[:12]})
 
+    comparison = None
+    if compare:
+        comparison = {
+            "cheapest": sorted(items, key=lambda i: (i["sale"]["current_price"], -i["sale"]["discount_percent"]))[:12],
+            "biggest_bargain": sorted(items, key=lambda i: (-i["sale"]["discount_percent"], i["sale"]["current_price"]))[:12],
+        }
     total = len(items)
     start = (page - 1) * limit
     page_items = items[start:start + limit]
@@ -149,7 +155,7 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
                         "checked": len(merchant_items),
                         "refreshing": lulu["refreshing"] if merchant != "PatPat" else False,
                         "last_refresh": max((i.get("checked_at") or "" for i in merchant_items), default=None)})
-    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets, "color_split": color_split,
+    return JSONResponse(headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20"}, content={"items": page_items, "count": total, "page": page, "pages": (total + limit - 1) // limit, "facets": facets, "color_split": color_split, "comparison": comparison,
             "sources": sources,
             "empty_reason": None if items else ("The live store price check is still running — markdowns appear as sizes are verified." if lulu["refreshing"] and lulu["checked"] < lulu["total"]
                                                 else "No verified markdowns match right now. We only list a sale when the store itself shows a lower price than its regular price on an in-stock size.")})

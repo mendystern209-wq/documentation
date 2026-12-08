@@ -140,7 +140,7 @@ function SaleCard({ it }) {
   </li>;
 }
 
-const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "" };
+const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "", compare: false };
 
 export default function BrowseSales() {
   const [d, setD] = useState(null);
@@ -187,6 +187,7 @@ export default function BrowseSales() {
         <SizePicker options={facets.sizes || []} value={filters.size} onChange={(v) => update("size", v)} />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={(e) => update("in_stock", e.target.checked)} />Only sizes marked available</label>
+          <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-compare"><input type="checkbox" checked={filters.compare} onChange={(e) => update("compare", e.target.checked)} />Compare cheapest vs biggest bargain</label>
           <p className="text-xs text-ink-soft">No filter or color selected means all verified sale items are shown.</p>
           <button type="button" onClick={() => { setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
         </div>
@@ -211,9 +212,25 @@ export default function BrowseSales() {
               </div>
             </section>
           ) : d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
-          <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
-            {d.items.map((it) => <SaleCard key={`${it.retailer}-${it.id}`} it={it} />)}
-          </ul>
+          {filters.compare && d.comparison ? (
+            <section className="mt-4 rounded-3xl border border-line bg-white p-3 sm:p-4" data-testid="browse-sales-bargain-comparison">
+              <p className="text-sm font-bold text-ink">Two different truths side by side: lowest sale price on one side, strongest markdown percentage on the other.</p>
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-cheapest-panel">
+                  <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Cheapest sale prices</h2><span className="text-xs font-bold text-ink-soft">lowest current price first</span></div>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.cheapest.map((it) => <SaleCard key={`cheap-${it.retailer}-${it.id}`} it={it} />)}</ul>
+                </section>
+                <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-bargain-panel">
+                  <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Biggest bargains</h2><span className="text-xs font-bold text-ink-soft">highest markdown percent first</span></div>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.biggest_bargain.map((it) => <SaleCard key={`bargain-${it.retailer}-${it.id}`} it={it} />)}</ul>
+                </section>
+              </div>
+            </section>
+          ) : (
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
+              {d.items.map((it) => <SaleCard key={`${it.retailer}-${it.id}`} it={it} />)}
+            </ul>
+          )}
           {d.pages > 1 && (
             <nav className="mt-6 flex items-center justify-center gap-3" aria-label="Sale pages" data-testid="browse-sales-pagination">
               <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} data-testid="browse-sales-prev" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">Previous</button>
