@@ -116,8 +116,8 @@ GARMENT_INTENTS = {
     "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
     "pants": {"pant", "trouser", "legging"},
     "skirt": {"skirt"},
-    "pajama": {"pajama", "pyjama", "pj", "nightgown"},
-    "nightgown": {"nightgown"},
+    "pajama": {"pajama", "pyjama", "pj", "nightgown", "ng"},
+    "nightgown": {"nightgown", "ng"},
     "sweater": {"sweater", "cardigan"},
     "cardigan": {"cardigan"},
     "leggings": {"legging"},
@@ -142,14 +142,28 @@ def garment_constraint(query_tokens):
     return matches[0]
 
 
+ALL_GARMENT_TERMS = set().union(*GARMENT_INTENTS.values())
+
+
+def garment_token_list(text):
+    cleaned = re.sub(r"\bn\.?\s*g\.?\b", " nightgown ", (text or "").casefold())
+    cleaned = re.sub(r"\bp\.?\s*j\.?\b", " pajama ", cleaned)
+    return [
+        token_form(t) for t in re.findall(r"[a-z0-9]+", cleaned)
+        if t not in STOPWORDS and len(t) > 1
+    ]
+
+
 def garment_type_ok(product, constraint):
     if not constraint:
         return True
-    type_text = " ".join([
-        product.get("title", ""), str(product.get("handle") or "").replace("-", " "),
-        product.get("category", ""), " ".join(product.get("departments") or []),
-    ])
-    return bool(search_tokens(type_text) & constraint)
+    # The final garment noun in the merchant title is the product's head type: a shirt-style
+    # dress is a dress, and a dressy skirt is a skirt. Category is only a fallback for vague titles.
+    for text in (product.get("title", ""), product.get("category", "")):
+        hits = [token for token in garment_token_list(text) if token in ALL_GARMENT_TERMS]
+        if hits:
+            return hits[-1] in constraint
+    return False
 
 
 def relevance(query, text):
