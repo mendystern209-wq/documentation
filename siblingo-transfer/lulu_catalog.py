@@ -133,6 +133,8 @@ async def reload_catalog():
     if os.environ.get("STARTUP_WRITES", "1").lower() not in {"0", "off", "false", "readonly"}:
         import lulu_family
         fam = await lulu_family.sync(SHOPPABLE)  # truthful cross-department family candidates → ordinary matching
+        import casual_family
+        fam = {"lulu": fam, "casual": await casual_family.sync(SHOPPABLE)}
     return {"seed": len(SEED_PRODUCTS), "ingested": len(extra), "public": len(PUBLIC), "family": fam}
 MERCHANT_BRAND = "Lulu Kids Clothing"
 FRESH_FOR = timedelta(hours=26)
