@@ -232,11 +232,13 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
                     <p className="text-sm font-bold text-ink" data-testid={`deal-main-price-${id}`}>Main set <span className="font-heading text-xl font-black">${Number(breakdownMainTotal || 0).toFixed(2)}</span></p>
                     <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(optionalCount || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${breakdownFullTotal.toFixed(2)}</span></p>
                     <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(optionalCount || 0) === 1 ? "" : "s"} add ${breakdownExtrasTotal.toFixed(2)}</p>
+                    {deal.main_discount_percent > 0 && <p className="text-[11px] font-black uppercase tracking-wide text-brand" data-testid={`deal-bargain-${id}`}>Main-set markdown {deal.main_discount_percent}% · was ${Number(deal.main_original_total || 0).toFixed(2)}</p>}
                   </div>
                 ) : (
                   <>
                     <p className="font-heading font-black text-2xl text-ink" data-testid={`deal-price-${id}`}>${displayTotal.toFixed(2)}</p>
                     <p className="text-[11px] text-ink-muted mt-0.5">Verified across {retailerCount} retailer{retailerCount === 1 ? "" : "s"}</p>
+                    {deal.main_discount_percent > 0 && <p className="text-[11px] font-black uppercase tracking-wide text-brand" data-testid={`deal-bargain-${id}`}>Main-set markdown {deal.main_discount_percent}% · was ${Number(deal.main_original_total || 0).toFixed(2)}</p>}
                   </>
                 )}
               </>

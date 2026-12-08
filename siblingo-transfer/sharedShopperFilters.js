@@ -1,6 +1,6 @@
 const KEY = "siblingo-shared-shopper-filters-v1";
 
-export const SHARED_CATALOG_KEYS = ["q", "occasion", "department", "category", "season", "lane", "section_world", "subcategory", "store", "size", "in_stock", "max_price", "colors"];
+export const SHARED_CATALOG_KEYS = ["q", "occasion", "department", "category", "season", "lane", "section_world", "subcategory", "store", "size", "in_stock", "max_price", "colors", "compare"];
 export const FAMILY_COLOR_NAMES = ["red", "orange", "yellow", "green", "blue", "navy", "purple", "pink", "cream", "white", "grey", "black", "brown"];
 
 function readRaw() {

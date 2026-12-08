@@ -13,7 +13,7 @@ import { Editable } from "../components/Editable";
 import { AFFILIATE_DISCLOSURE as DISCLOSURE, PRELAUNCH_FREE } from "../lib/siteConfig";
 import { useAuth } from "../context/AuthContext";
 import { FamilyFilterPanel, Pill, WHOM, OCCASIONS, SEASONS, SLEEPWEAR, SLEEPWEAR_RULE, DEFAULT_CRITERIA, occasionsOf, withOccasions, occasionsLabel } from "../components/FamilyFilterPanel";
-import { clearFamilySharedFilters, familySharedSnapshot, persistFamilySharedFilters, sharedFamilyPatch } from "../lib/sharedShopperFilters";
+import { clearFamilySharedFilters, familySharedSnapshot, patchSharedShopperFilters, persistFamilySharedFilters, readSharedShopperFilters, sharedFamilyPatch } from "../lib/sharedShopperFilters";
 
 const isGirl = (c) => (c.type || "").includes("girl");
 const isBoy = (c) => (c.type || "").includes("boy");
@@ -576,6 +576,8 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
   const childKey = (childIds || []).join(",");
   const colorsKey = (colors || []).join(",");
   const [fits, setFits] = useState({});
+  const [compareSets, setCompareSets] = useState(() => !!readSharedShopperFilters().compare);
+  const toggleCompareSets = (value) => { setCompareSets(value); patchSharedShopperFilters({ compare: value }); };
   useEffect(() => {
     setLoaded(false);
     onData && onData(null); // loading: parent drops the ItemList until real data arrives
@@ -664,12 +666,32 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
       </div>
     );
   }
+  const pricedSets = filtered.filter((c) => c.price_verified && (c.main_outfit_total ?? c.total_price) != null);
+  const cheapestSets = [...pricedSets].sort((a, b) => ((a.main_outfit_total ?? a.total_price) - (b.main_outfit_total ?? b.total_price)) || String(a.name).localeCompare(String(b.name))).slice(0, 9);
+  const bargainSets = filtered.filter((c) => c.bargain_evidence_complete && c.main_discount_percent > 0).sort((a, b) => (b.main_discount_percent - a.main_discount_percent) || ((a.main_outfit_total ?? a.total_price) - (b.main_outfit_total ?? b.total_price))).slice(0, 9);
   return (
     <div data-testid="collections-showcase">
       {header}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filtered.map((c) => <DealCard key={c.id} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}
-      </div>
+      <label className="mb-4 flex w-fit items-center gap-2 rounded-full border border-line bg-white px-3 py-2 text-sm font-semibold text-ink" data-testid="family-filter-compare"><input type="checkbox" checked={compareSets} onChange={(e) => toggleCompareSets(e.target.checked)} />Compare cheapest vs biggest bargain</label>
+      {compareSets ? (
+        <section className="rounded-3xl border border-line bg-white p-3 sm:p-4" data-testid="family-bargain-comparison">
+          <p className="text-sm font-bold text-ink">Two different truths side by side: the lowest required main-set price on one side, the strongest verified markdown percentage on the other. Optional extras are not counted as required.</p>
+          <div className="mt-3 grid gap-4 xl:grid-cols-2">
+            <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="family-comparison-cheapest-panel">
+              <div className="flex items-center justify-between px-1 pb-2"><h3 className="font-heading text-lg font-black text-ink">Cheapest current family sets</h3><span className="text-xs font-bold text-ink-soft">lowest main-set price first</span></div>
+              {cheapestSets.length ? <div className="grid gap-4 sm:grid-cols-2">{cheapestSets.map((c) => <DealCard key={`cheap-${c.id}`} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}</div> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft">No price-verified family sets match the current filters.</p>}
+            </section>
+            <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="family-comparison-bargain-panel">
+              <div className="flex items-center justify-between px-1 pb-2"><h3 className="font-heading text-lg font-black text-ink">Biggest bargains</h3><span className="text-xs font-bold text-ink-soft">highest verified markdown first</span></div>
+              {bargainSets.length ? <div className="grid gap-4 sm:grid-cols-2">{bargainSets.map((c) => <DealCard key={`bargain-${c.id}`} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}</div> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft" data-testid="family-bargain-evidence-empty">No family set in the current filters has complete original-price evidence for every required piece, so Siblingo will not invent a bargain ranking.</p>}
+            </section>
+          </div>
+        </section>
+      ) : (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((c) => <DealCard key={c.id} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}
+        </div>
+      )}
     </div>
   );
 }

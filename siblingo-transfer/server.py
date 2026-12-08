@@ -1334,6 +1334,60 @@ def _chart_covers(product: dict, idx: set) -> bool:
     return any((brand, d, ctype) in idx for d in depts if d)
 
 
+
+
+def _catalog_original_price_for_collection_item(item: dict):
+    """Exact compare-at evidence for a collection item, using the same merchant catalog row.
+    Returns None unless the item's current price lines up with variant evidence and the compare-at
+    amount is consistent. We never infer a sale percentage from unrelated sizes or stale rows."""
+    try:
+        from urllib.parse import urlparse
+        path = urlparse(str(item.get("canonical_url") or item.get("source_url") or item.get("url") or "")).path
+        if "/products/" not in path:
+            return None
+        handle = path.split("/products/", 1)[1].strip("/").split("/", 1)[0]
+        row = lulu_catalog.catalog_row(handle)
+        if not row:
+            return None
+        current_cents = int(round(float(item.get("price") or 0) * 100))
+        if current_cents <= 0:
+            return None
+        variants = row.get("variants") or []
+        def cents(value):
+            try:
+                return lulu_catalog.money_cents(value)
+            except (ValueError, ArithmeticError, TypeError):
+                return None
+        matching = [v for v in variants if cents(v.get("price")) == current_cents]
+        pool = matching or variants
+        compare_values = {cents(v.get("compare_at")) for v in pool if cents(v.get("compare_at"))}
+        current_values = {cents(v.get("price")) for v in pool if cents(v.get("price"))}
+        if len(compare_values) != 1 or len(current_values) != 1 or current_cents not in current_values:
+            return None
+        original = next(iter(compare_values))
+        return round(original / 100, 2) if original > current_cents else None
+    except Exception:
+        return None
+
+
+def _collection_bargain_metrics(items: list, current_total: float):
+    if not items or current_total is None:
+        return {}
+    original_total = 0.0
+    for it in items:
+        original = _catalog_original_price_for_collection_item(it)
+        if original is None:
+            return {"bargain_evidence_complete": False}
+        original_total += original
+    if original_total <= float(current_total or 0):
+        return {"bargain_evidence_complete": False}
+    return {
+        "bargain_evidence_complete": True,
+        "main_original_total": round(original_total, 2),
+        "main_discount_amount": round(original_total - float(current_total), 2),
+        "main_discount_percent": round((original_total - float(current_total)) / original_total * 100, 1),
+    }
+
 async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     """Enriched collection card. Prices show only when every included item is present & priced
     (else 'Price confirmation needed'); 'Fits [child]' only when every relevant item is Sizing
@@ -1391,6 +1445,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
         "extras_applicable_total": round(sum(float(it.get("price") or 0) for it in applicable_extras), 2),
         "all_items_required": len(extras) == 0,
     }
+    counts.update(_collection_bargain_metrics(mains, counts["main_outfit_total"]))
 
     per_child, covered, missing, fits = [], [], [], []
     coverage_total = 0.0

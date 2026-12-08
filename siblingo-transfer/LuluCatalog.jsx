@@ -11,7 +11,7 @@ import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, p
 const OCCASIONS = { weekday: "Weekday", school: "School", shabbos: "Shabbos", yom_tov: "Yom Tov", at_home: "At home", layering: "Layering" };
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const field = "w-full rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
-const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" };
+const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "", compare: false };
 const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const compactField = "w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 function hslToHex(h, s, l) {
@@ -396,7 +396,8 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
     <div className="p-3 flex flex-col flex-1 gap-2">
       <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<button type="button" onClick={() => setDetailsOpen(true)} className="text-left" data-testid={`open-product-title-${p.handle}`}><h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2 underline decoration-transparent hover:decoration-brand">{p.title}</h2></button></div>
       {!shoppingReady && <p className="inline-flex w-fit rounded-full bg-cream px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-ink-soft" data-testid={`not-available-badge-${p.handle}`}>Not available</p>}
-      <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : p.matching_price != null ? `From ${dollars(p.matching_price)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
+      <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : p.comparison_price != null ? `From ${dollars(p.comparison_price)}` : p.matching_price != null ? `From ${dollars(p.matching_price)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
+      {p.comparison_show_bargain && p.comparison_discount_percent != null && <p className="-mt-1 text-[11px] font-black uppercase tracking-wide text-brand" data-testid={`catalog-card-bargain-${p.handle}`}>Best available markdown {p.comparison_discount_percent}% · was {dollars(p.comparison_original_price)}</p>}
       <div className="flex gap-1.5 items-center">
         <label className="sr-only" htmlFor={`size-${p.handle}`}>Choose the exact size</label>
         <select id={`size-${p.handle}`} value={selected} disabled={!p.variants.length} onChange={e => { setSelected(e.target.value); setCheckedVariant(""); setError(""); }} className={`${compactField} min-w-0 flex-1 disabled:bg-cream disabled:text-ink-muted`} aria-label={`Size for ${p.title}`}>
@@ -648,13 +649,30 @@ export default function LuluCatalog() {
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
         <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Marked available in the selected size</label>
+        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-filter-compare"><input type="checkbox" checked={filters.compare} onChange={e => update("compare", e.target.checked)} />Compare cheapest vs biggest bargain</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
         <button onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? "Loading clothing…" : countLabel(data)}{data?.refreshing && " · Updating availability…"}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>Refresh catalog</button></div>
     {error && <div role="alert" className="rounded-2xl bg-white border border-line p-6 text-red-700">{error}<button className="ml-4 underline" onClick={() => setRetry(v => v + 1)}>Try again</button></div>}
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+    {filters.compare && data?.comparison ? (
+      <section className="rounded-3xl border border-line bg-white p-3 md:p-4" data-testid="catalog-bargain-comparison">
+        <p className="text-sm font-bold text-ink">Two different truths side by side: the lowest currently available price on one side, the strongest verified markdown percentage on the other.</p>
+        <div className="mt-3 grid gap-4 lg:grid-cols-2">
+          <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="catalog-comparison-cheapest-panel">
+            <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Cheapest current prices</h2><span className="text-xs font-bold text-ink-soft">lowest available price first</span></div>
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{data.comparison.cheapest.map((p) => <Product key={`cheap-${p.handle}`} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+          </section>
+          <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="catalog-comparison-bargain-panel">
+            <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Biggest bargains</h2><span className="text-xs font-bold text-ink-soft">highest markdown percent first</span></div>
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{data.comparison.biggest_bargain.map((p) => <Product key={`bargain-${p.handle}`} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+          </section>
+        </div>
+      </section>
+    ) : (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+    )}
     {!loading && !error && !products.length && data?.color_split?.length >= 2 && data.color_split.some((lane) => lane.total > 0) ? (
       <section className="rounded-3xl border border-line bg-white p-3 md:p-4" data-testid="catalog-color-split-fallback">
         <p className="text-sm font-bold text-ink" data-testid="catalog-color-split-explanation">No exact pieces combine those colors under the current filters. Showing each color separately so you can build the combination yourself.</p>

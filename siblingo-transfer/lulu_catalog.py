@@ -761,7 +761,7 @@ async def tracking_enabled_cached():
 @router.get("/catalog")
 async def catalog(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "", lane: str = Query("", max_length=40), section_world: str = Query("", max_length=60), subcategory: str = Query("", max_length=60),
                   size: str = Query("", max_length=400), in_stock: bool = False, saved: str = Query("", max_length=20000), store: str = Query("", max_length=80), colors: str = Query("", max_length=160),
-                  page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
+                  page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured", compare: bool = False):
     all_rows = catalog_rows()
     removed = [p["handle"] for p in all_rows if p.get("removed")]  # storefront disappearance is explicit; incomplete records are still browsable
     accessory_rows = await approved_accessory_rows()
@@ -818,6 +818,45 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
         return out
 
     matched = build_matched(rows, wanted_colours)
+
+    def comparison_entry(entry):
+        mp, ms, p = entry
+        candidates = [v for v in p["variants"] if
+                      v.get("available") is True and positive_price(v.get("price")) and
+                      (not wanted or any(merchant_sizes.matches(w, size_filter_key(v["size"])) for w in wanted)) and
+                      (ceiling is None or money_cents(v["price"]) <= ceiling)]
+        if not candidates:
+            return None
+        cheapest_variant = min(candidates, key=lambda v: money_cents(v["price"]))
+        cheapest_price = money_cents(cheapest_variant["price"]) / 100
+        bargain_variant = None
+        bargain_percent = 0
+        for v in candidates:
+            try:
+                original = money_cents(v.get("compare_at"))
+                current = money_cents(v.get("price"))
+            except (ValueError, ArithmeticError):
+                continue
+            if original > current > 0:
+                percent = round((original - current) / original * 100, 1)
+                if percent > bargain_percent or (percent == bargain_percent and bargain_variant is not None and current < money_cents(bargain_variant["price"])):
+                    bargain_percent = percent
+                    bargain_variant = v
+        out = {**p, "matching_price": mp, "matching_sizes": ms, "comparison_price": cheapest_price}
+        if bargain_variant is not None:
+            out.update({"comparison_original_price": money_cents(bargain_variant["compare_at"]) / 100,
+                        "comparison_bargain_price": money_cents(bargain_variant["price"]) / 100,
+                        "comparison_discount_percent": bargain_percent})
+        return out
+
+    comparison = None
+    if compare:
+        entries = [x for x in (comparison_entry(m) for m in matched) if x]
+        cheapest_entries = [{**x, "comparison_show_bargain": False} for x in sorted(entries, key=lambda x: (x["comparison_price"], x["title"].casefold(), x["handle"]))[:12]]
+        bargain_entries = [{**x, "comparison_price": x["comparison_bargain_price"], "comparison_show_bargain": True}
+                           for x in sorted((x for x in entries if x.get("comparison_discount_percent")), key=lambda x: (-x["comparison_discount_percent"], x["comparison_bargain_price"], x["title"].casefold(), x["handle"]))[:12]]
+        comparison = {"cheapest": cheapest_entries, "biggest_bargain": bargain_entries}
+
     color_split = []
     if not matched and len(wanted_colours) >= 2:
         seen_handles = set()
@@ -833,7 +872,7 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     accessory_ready = sum(1 for p in accessory_rows if p.get("shopping_ready"))
     body = {"products": products, "total": len(matched), "catalog_total": base_total, "listed_total": base_total - len(removed), "removed_at_store": len(removed),
             "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE) + accessory_ready, "incomplete_total": len(PUBLIC) - len(SHOPPABLE) + len(accessory_rows) - accessory_ready,
-            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split,
+            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split, "comparison": comparison,
             "tracking_enabled": await tracking_enabled_cached(), "refreshing": _refreshing,
             "last_refresh": _last_run, "refresh_failures": _last_errors}
     return JSONResponse(jsonable_encoder(body), headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20", "Vary": "Accept-Encoding"})
