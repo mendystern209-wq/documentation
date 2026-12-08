@@ -13,7 +13,7 @@ import { Editable } from "../components/Editable";
 import { AFFILIATE_DISCLOSURE as DISCLOSURE, PRELAUNCH_FREE } from "../lib/siteConfig";
 import { useAuth } from "../context/AuthContext";
 import { FamilyFilterPanel, Pill, WHOM, OCCASIONS, SEASONS, SLEEPWEAR, SLEEPWEAR_RULE, DEFAULT_CRITERIA, occasionsOf, withOccasions, occasionsLabel } from "../components/FamilyFilterPanel";
-import { clearFamilySharedFilters, persistFamilySharedFilters, sharedFamilyPatch } from "../lib/sharedShopperFilters";
+import { clearFamilySharedFilters, familySharedSnapshot, persistFamilySharedFilters, sharedFamilyPatch } from "../lib/sharedShopperFilters";
 
 const isGirl = (c) => (c.type || "").includes("girl");
 const isBoy = (c) => (c.type || "").includes("boy");
@@ -118,14 +118,24 @@ export default function FamilyDeals() {
   const audienceZero = !!(fam && (fam.children || []).length > 0 &&
     (criteria.whom === "pick" ? criteria.child_ids.length === 0 : eligibleKids.length === 0));
 
-  const skipInitialSharedPersist = React.useRef(true);
+  const initialSharedKey = React.useRef(null);
+  const sharedDirty = React.useRef(false);
+  const skipNextSharedPersist = React.useRef(false);
+  if (initialSharedKey.current === null) {
+    initialSharedKey.current = JSON.stringify(familySharedSnapshot(criteria, occasionsOf(criteria)));
+  }
   useEffect(() => {
     // Merely opening Family Sets must not impose its default weekday filters on Catalog/On Sale.
-    // Once the shopper actually changes a compatible family filter, the current state becomes shared.
-    if (skipInitialSharedPersist.current) {
-      skipInitialSharedPersist.current = false;
+    // StrictMode can run the mount effect twice, so compare the actual filter state instead of counting effects.
+    const key = JSON.stringify(familySharedSnapshot(criteria, occasionsOf(criteria)));
+    if (skipNextSharedPersist.current) {
+      skipNextSharedPersist.current = false;
+      sharedDirty.current = false;
+      initialSharedKey.current = key;
       return;
     }
+    if (!sharedDirty.current && key === initialSharedKey.current) return;
+    sharedDirty.current = true;
     persistFamilySharedFilters(criteria, occasionsOf(criteria));
   }, [criteria.whom, criteria.occasion, criteria.season, criteria.specific_brand, criteria.brand_mode, JSON.stringify(criteria.brands || []), JSON.stringify(criteria.colors || [])]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -148,7 +158,7 @@ export default function FamilyDeals() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  const resetFilters = () => { clearFamilySharedFilters(); setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Weekday · All seasons · Any brand · no budget."); };
+  const resetFilters = () => { skipNextSharedPersist.current = true; clearFamilySharedFilters(); setResults(null); setRestoreNote(null); setCriteria((cr) => ({ ...DEFAULT_CRITERIA, child_ids: filterByWhom((fam && fam.children) || [], "kids_only").map((c) => c.id) })); toast.info("Filters reset to the defaults: All the children · Weekday · All seasons · Any brand · no budget."); };
   const scrollToPanel = () => document.getElementById("family-filter-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const build = async () => {

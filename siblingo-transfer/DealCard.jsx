@@ -111,7 +111,8 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
   const matchType = deal.complete_the_look ? "Complete the Look" : (deal.match_type === "exact_match" ? "Exact Match" : (deal.match_type ? "Coordinating" : ""));
   const productCount = deal.product_count != null ? deal.product_count : (deal.items || []).length; // eslint-disable-line no-unused-vars
   const retailerCount = deal.retailer_count != null ? deal.retailer_count : 0;
-  const selectedTotal = deal.selected_total_price ?? deal.coverage_total_price ?? deal.budget_summary?.selected_total;
+  const selectedCoreTotal = deal.selected_total_price ?? deal.coverage_total_price ?? deal.budget_summary?.outfits_total;
+  const selectedTotal = selectedCoreTotal ?? deal.budget_summary?.selected_total;
   const displayTotal = selectedTotal ?? deal.total_price;
   const priceVerified = deal.price_verified && displayTotal != null;
   const coverageRows = Array.isArray(deal.per_child_coverage) ? deal.per_child_coverage : [];
@@ -121,7 +122,10 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
   const fitList = []; // Fit badges are retired; chart guidance never certifies fit.
   const shownFits = fitList.slice(0, 3);
   const moreFits = fitList.length - shownFits.length;
-  const optionalBreakdown = (deal.extras_count || 0) > 0 && selectedTotal == null && deal.main_outfit_total != null && displayTotal != null;
+  const breakdownMainTotal = selectedCoreTotal ?? deal.main_outfit_total;
+  const breakdownExtrasTotal = Number(deal.extras_total || 0);
+  const breakdownFullTotal = breakdownMainTotal != null ? Number((Number(breakdownMainTotal) + breakdownExtrasTotal).toFixed(2)) : null;
+  const optionalBreakdown = (deal.extras_count || 0) > 0 && breakdownMainTotal != null && breakdownFullTotal != null;
 
   return (
     <div
@@ -219,14 +223,14 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
 
         <div className="mt-auto pt-3 border-t border-line flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-ink-muted" data-testid={`deal-total-label-${id}`}>{totalLabel(deal)}</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-ink-muted" data-testid={`deal-total-label-${id}`}>{optionalBreakdown ? "Straightforward set pricing" : totalLabel(deal)}</p>
             {priceVerified ? (
               <>
                 {optionalBreakdown ? (
                   <div className="space-y-1" data-testid={`deal-price-breakdown-${id}`}>
-                    <p className="text-sm font-bold text-ink" data-testid={`deal-main-price-${id}`}>Main set <span className="font-heading text-xl font-black">${Number(deal.main_outfit_total || 0).toFixed(2)}</span></p>
-                    <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${displayTotal.toFixed(2)}</span></p>
-                    <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} add ${Number(deal.extras_total || 0).toFixed(2)}</p>
+                    <p className="text-sm font-bold text-ink" data-testid={`deal-main-price-${id}`}>Main set <span className="font-heading text-xl font-black">${Number(breakdownMainTotal || 0).toFixed(2)}</span></p>
+                    <p className="text-sm font-bold text-ink" data-testid={`deal-full-price-${id}`}>With optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} <span className="font-heading text-xl font-black">${breakdownFullTotal.toFixed(2)}</span></p>
+                    <p className="text-[11px] text-ink-muted" data-testid={`deal-subtotals-${id}`}>Optional extra{(deal.extras_count || 0) === 1 ? "" : "s"} add ${breakdownExtrasTotal.toFixed(2)}</p>
                   </div>
                 ) : (
                   <>
