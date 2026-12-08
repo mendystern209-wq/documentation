@@ -513,8 +513,10 @@ def _hex_shade_close(target, actual):
     ah, av, avv = None, None, None
     ah, asat, avv = _hsv_hex(actual)
     hue_gap = min(abs(th - ah), 1 - abs(th - ah))
+    # Neutrals compare by lightness only with other neutrals. A saturated target must never
+    # match a gray/white garment merely because their brightness values happen to be close.
     if ts < 0.12 or asat < 0.12:
-        return abs(tv - avv) <= 0.24
+        return ts < 0.12 and asat < 0.12 and abs(tv - avv) <= 0.24
     return hue_gap <= 0.065 and abs(ts - asat) <= 0.34 and abs(tv - avv) <= 0.26
 
 
