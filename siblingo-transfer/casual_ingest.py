@@ -37,6 +37,10 @@ try:
     IMAGE_MAP = json.loads((Path(__file__).parent / "data/casual_image_map.json").read_text())
 except Exception:
     IMAGE_MAP = {}
+try:
+    SIZE_CHART_MAP = json.loads((Path(__file__).parent / "data/casual_size_chart_map.json").read_text())
+except Exception:
+    SIZE_CHART_MAP = {}
 
 
 def now_iso():
@@ -155,8 +159,8 @@ def build_record(p: dict) -> dict:
         "merchant": MERCHANT,
         "source": "storefront_products_json",
         "description": re.sub(r"<[^>]+>", " ", p.get("body_html") or "").strip()[:600],
-        "chart_url": None,
-        "chart_scope": None,
+        "chart_url": SIZE_CHART_MAP.get(raw_handle),
+        "chart_scope": "Style-specific; compare only the sizes the chart lists." if SIZE_CHART_MAP.get(raw_handle) else None,
         "checked_at": now_iso(),
         "published_at": p.get("published_at"),
         "store_updated_at": p.get("updated_at"),
