@@ -525,7 +525,7 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
                   page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
     all_rows = catalog_rows()
     removed = [p["handle"] for p in all_rows if p.get("removed")]  # storefront disappearance is explicit; incomplete records are still browsable
-    rows = list(all_rows)
+    rows = [p for p in all_rows if not p.get("removed")]
     wanted = size_keys(size)
     facets = catalog_facets(rows)
     saved_handles = set(saved.split(",")) if saved else None
