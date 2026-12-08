@@ -52,7 +52,7 @@ COLOUR_DISPLAY = {
     "bluws": "Blue Wash", "blkws": "Black Wash", "camel": "Camel", "wine": "Wine", "blkcf": "Black Coffee", "nvbrn": "Navy/Brown", "ryblu": "Royal Blue",
 }
 
-FAMILY_CODE_PREFIXES = ("39", "31", "30", "24", "23", "21", "11")
+FAMILY_CODE_PREFIXES = ("39", "31", "30", "25", "24", "23", "21", "17", "11")
 
 
 def family_series(code):
