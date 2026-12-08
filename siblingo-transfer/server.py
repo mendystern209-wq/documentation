@@ -1120,7 +1120,7 @@ def _brand_match_key(value: str) -> str:
     key = re.sub(r"[^a-z0-9]", "", (value or "").strip().lower())
     if key.startswith("the"):
         key = key[3:]
-    if "lulukids" in key:
+    if key == "lulu" or "lulukids" in key:
         return "lulukids"
     if "casualplace" in key:
         return "casualplace"
