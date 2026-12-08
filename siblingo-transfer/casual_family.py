@@ -92,7 +92,7 @@ def explicit_occasions(description):
         out.append("yom_tov")
     if re.search(r"\bschool\b", text):
         out.append("school")
-    if re.search(r"\bevery\s*day\b|\beveryday\b|\bsporty\b|\bcool days\b", text):
+    if re.search(r"\bevery\s*day\b|\beveryday\b", text):
         out.append("weekday")
     return list(dict.fromkeys(out))
 
