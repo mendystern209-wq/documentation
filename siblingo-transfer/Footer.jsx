@@ -26,14 +26,14 @@ export default function Footer() {
             <div className="bg-white/95 inline-flex rounded-xl px-3 py-2">
               <Logo height="h-9" />
             </div>
-            <p className="mt-3 font-heading font-bold uppercase tracking-[0.18em] text-brand text-xs" data-testid="footer-tagline">{SITE.tagline}</p>
+            <p className="mt-3 font-heading font-bold uppercase tracking-[0.18em] text-white/85 text-xs" data-testid="footer-tagline">{SITE.tagline}</p>
             <p className="mt-4 text-sm leading-relaxed max-w-xs">
               Coordinated family outfits, exact retailer sizes and prices, and optional accessories.
             </p>
           </div>
 
           <div>
-            <h4 className="font-heading font-extrabold text-white text-sm uppercase tracking-wider mb-4">Company</h4>
+            <h2 className="font-heading font-extrabold text-white text-sm uppercase tracking-wider mb-4">Company</h2>
             <nav aria-label="Company"><ul className="space-y-2.5">
               {links.map((l) => (
                 <li key={l.to}>
@@ -50,7 +50,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-heading font-extrabold text-white text-sm uppercase tracking-wider mb-4">Get in touch</h4>
+            <h2 className="font-heading font-extrabold text-white text-sm uppercase tracking-wider mb-4">Get in touch</h2>
             <a
               href={`mailto:${SITE.email}?subject=${encodeURIComponent("Siblingo message")}`}
               data-testid="footer-email"

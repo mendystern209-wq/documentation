@@ -193,7 +193,7 @@ export default function BrowseSales() {
                 {it.image_url && <img src={it.image_url} alt={it.title} loading="lazy" className="h-44 w-full object-contain rounded-xl bg-[#fafafa]" />}
                 <p className="mt-2 text-xs text-ink-soft truncate">{it.retailer}{it.category ? ` · ${it.category}` : ""}</p>
                 <p className="font-bold text-ink text-sm leading-snug" data-testid={`sale-title-${it.id}`}>{it.title}</p>
-                <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{money(it.sale.current_price)}</b> <s className="text-ink-soft">{money(it.sale.original_price)}</s> <span className="ml-1 rounded-full bg-brand/10 text-brand px-2 py-0.5 text-xs font-bold">−{it.sale.discount_percent}%</span></p>
+                <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{money(it.sale.current_price)}</b> <s className="text-ink-soft">{money(it.sale.original_price)}</s> <span className="ml-1 rounded-full bg-brand text-white px-2 py-0.5 text-xs font-bold">−{it.sale.discount_percent}%</span></p>
                 {it.sale.sizes?.length > 0 && <p className="text-xs text-ink-soft" data-testid={`sale-sizes-${it.id}`}>Sale sizes in stock: {it.sale.sizes.join(", ")}</p>}
                 <p className="text-[11px] text-ink-soft mt-1">Verified {when(it.checked_at)} · {it.sale.verified === "store_live_check" ? "store price check" : "official partner catalog"}</p>
                 <a href={it.url} target="_blank" rel="noopener noreferrer sponsored nofollow" className="mt-auto pt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand underline" data-testid={`sale-open-${it.id}`}>Open at {it.retailer} <ExternalLink size={14} aria-hidden="true" /></a>
