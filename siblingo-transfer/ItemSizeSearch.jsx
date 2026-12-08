@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ExternalLink, RefreshCw, Ruler, Search, Store, X } from "lucide-react";
 import api, { apiError } from "../lib/apiClient";
 import { Seo } from "../components/Seo";
+import { RainbowColorPicker } from "../components/FamilyFilterPanel";
 
 const field = "w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
@@ -53,7 +54,7 @@ function ResultSection({ title, results, muted = false }) {
 
 export default function ItemSizeSearch() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [form, setForm] = useState({ q: "", size: "", exclude_retailer: "" });
+  const [form, setForm] = useState({ q: "", size: "", exclude_retailer: "", color: "" });
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -63,11 +64,12 @@ export default function ItemSizeSearch() {
     const q = (searchParams.get("q") || "").trim();
     const size = (searchParams.get("size") || "").trim();
     const exclude = (searchParams.get("exclude_retailer") || "").trim();
-    setForm({ q, size, exclude_retailer: exclude });
+    const color = (searchParams.get("color") || "").trim();
+    setForm({ q, size, exclude_retailer: exclude, color });
     if (!q || !size) { setData(null); setSearched(false); return; }
     let cancelled = false;
     setLoading(true); setError(""); setSearched(true);
-    api.get("/item-search", { params: { q, size, exclude_retailer: exclude } })
+    api.get("/item-search", { params: { q, size, exclude_retailer: exclude, color } })
       .then(({ data }) => { if (!cancelled) setData(data); })
       .catch(e => { if (!cancelled) { setData(null); setError(apiError(e.response?.data?.detail)); } })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -78,13 +80,14 @@ export default function ItemSizeSearch() {
     e.preventDefault();
     const params = { q: form.q.trim(), size: form.size.trim() };
     if (form.exclude_retailer.trim()) params.exclude_retailer = form.exclude_retailer.trim();
+    if (form.color.trim()) params.color = form.color.trim();
     setSearchParams(params);
   }
 
   function clearExclusion() {
     const next = { ...form, exclude_retailer: "" };
     setForm(next);
-    setSearchParams({ q: next.q.trim(), size: next.size.trim() });
+    setSearchParams({ q: next.q.trim(), size: next.size.trim(), ...(next.color.trim() ? { color: next.color.trim() } : {}) });
   }
 
   const results = data?.results || [];
@@ -103,11 +106,15 @@ export default function ItemSizeSearch() {
           <div className="relative mt-1"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input value={form.q} onChange={e => setForm(f => ({ ...f, q: e.target.value }))} className={`${field} pl-9`} placeholder="Example: navy cardigan, hood jacket, shabbos dress" minLength={2} required /></div>
         </label>
         <label className="text-xs font-semibold text-ink">Exact size label
-          <div className="relative mt-1"><Ruler size={16} className="absolute left-3 top-3 text-ink-soft" /><input value={form.size} onChange={e => setForm(f => ({ ...f, size: e.target.value }))} className={`${field} pl-9`} placeholder="Example: 8" list="size-examples" required /></div>
-          <datalist id="size-examples"><option value="2" /><option value="4" /><option value="6" /><option value="8" /><option value="10" /><option value="12" /></datalist>
+          <div className="relative mt-1"><Ruler size={16} className="absolute left-3 top-3 text-ink-soft" /><input value={form.size} onChange={e => setForm(f => ({ ...f, size: e.target.value }))} className={`${field} pl-9`} placeholder="Example: 8 or 7/8" list="size-examples" required /></div>
+          <datalist id="size-examples"><option value="2" /><option value="4" /><option value="6" /><option value="7/8" /><option value="8" /><option value="9/10" /><option value="10" /><option value="11/12" /><option value="12" /></datalist>
         </label>
         <button disabled={loading} className="self-end min-h-11 px-6 rounded-full bg-brand text-white font-bold disabled:opacity-50 inline-flex items-center justify-center gap-2" data-testid="item-size-submit"><RefreshCw size={16} className={loading ? "animate-spin" : ""} />{loading ? "Searching…" : "Search"}</button>
       </form>
+      <div className="mt-4 rounded-2xl border border-line bg-blush/35 p-3" data-testid="item-color-filter">
+        <p className="mb-2 text-xs font-bold text-ink">Optional color</p>
+        <RainbowColorPicker value={form.color ? [form.color] : []} maxColors={1} helpText="Optional — choose one color family to narrow this exact-size search." onChange={(colors) => setForm(f => ({ ...f, color: colors[0] || "" }))} />
+      </div>
       {form.exclude_retailer && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="retailer-exclusion-notice">
         <span>Showing stores other than <strong>{form.exclude_retailer}</strong>.</span>
         <button type="button" onClick={clearExclusion} className="inline-flex min-h-7 items-center gap-1 rounded-full bg-white border border-amber-300 px-2 font-bold text-amber-900" data-testid="clear-retailer-exclusion"><X size={12} />Include {form.exclude_retailer}</button>
@@ -119,10 +126,10 @@ export default function ItemSizeSearch() {
 
     {!loading && searched && data && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-ink-soft">{results.length} exact-size {results.length === 1 ? "match" : "matches"} for “{data.query}” in size “{data.size}”{data.retailers_searched.length ? ` · ${data.retailers_searched.join(", ")}` : ""}</p>
+        <p role="status" className="text-sm text-ink-soft">{results.length} exact-size {results.length === 1 ? "match" : "matches"} for “{data.query}” in size “{data.size}”{data.color ? ` in ${data.color}` : ""}{data.retailers_searched.length ? ` · ${data.retailers_searched.join(", ")}` : ""}</p>
         <p className="text-xs text-ink-muted">Exact labels only — parents choose the final size.</p>
       </div>
-      {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description.</div>}
+      {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description. If the merchant uses a range label, enter it exactly — for example, 7/8 rather than only 8.</div>}
       <ResultSection title="Available in this size" results={available} />
       <ResultSection title="Exact size found — availability needs checking" results={unknown} />
       {unavailable.length > 0 && <details className="rounded-2xl border border-line bg-white p-4"><summary className="cursor-pointer font-bold text-ink">Sold-out exact matches ({unavailable.length})</summary><div className="pt-4"><ResultSection title="Sold out" results={unavailable} muted /></div></details>}
@@ -131,8 +138,8 @@ export default function ItemSizeSearch() {
 
     {!searched && <div className="grid md:grid-cols-3 gap-3 text-sm">
       <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">1. Describe the item.</strong><br /><span className="text-ink-soft">Use simple words like color and clothing type.</span></div>
-      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">2. Enter the exact missing size.</strong><br /><span className="text-ink-soft">Use the merchant’s exact size label. For Lulu Kids, enter the number only — for example, 8 rather than 8 Years.</span></div>
-      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">3. Check before checkout.</strong><br /><span className="text-ink-soft">The merchant confirms final stock, price, and checkout details.</span></div>
+      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">2. Enter the exact missing size.</strong><br /><span className="text-ink-soft">Use the merchant’s exact size label. For Lulu Kids, girls often use numbers such as 8, while boys often use ranges such as 7/8. Copy the merchant label whenever you know it.</span></div>
+      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">3. Check before checkout.</strong><br /><span className="text-ink-soft">The merchant confirms final availability, price, and checkout details.</span></div>
     </div>}
   </div>;
 }
