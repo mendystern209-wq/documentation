@@ -115,7 +115,7 @@ export default function ItemSizeSearch() {
     </div>
 
     {error && <div role="alert" className="rounded-2xl bg-white border border-line p-5 text-red-700"><span>{error}</span><button type="button" onClick={() => setSearchParams({ q: form.q.trim(), size: form.size.trim() })} className="ml-3 underline font-bold" data-testid="item-search-retry">Try again</button></div>}
-    {loading && <p role="status" className="rounded-2xl bg-white border border-line p-5 text-ink-soft">Checking exact size labels and live availability where possible…</p>}
+    {loading && <p role="status" className="rounded-2xl bg-white border border-line p-5 text-ink-soft">Checking exact merchant size labels…</p>}
 
     {!loading && searched && data && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
