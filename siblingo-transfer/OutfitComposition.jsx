@@ -178,7 +178,51 @@ function OtherPiece({ item, index, onRemove }) {
   );
 }
 
-export function OutfitComposition({ items = [], onRemove, compact = false, showDetails = false }) {
+function isDressLike(item) {
+  return /dress|jumper|one piece|romper|overall|set/.test(`${item.category || ""} ${item.name || ""}`.toLowerCase());
+}
+
+function outfitPiecesByLayer(items) {
+  const by = {};
+  items.forEach((i) => { const l = outfitLayer(i); (by[l] = by[l] || []).push(i); });
+  return by;
+}
+
+export function buildOutfitSets(items = []) {
+  const by = outfitPiecesByLayer(items);
+  const bases = [
+    ...items.filter((i) => outfitLayer(i) === "top"),
+    ...items.filter((i) => outfitLayer(i) === "outer"),
+  ];
+  const bottoms = by.bottom || [];
+  const shared = items.filter((i) => ["head", "legs", "feet", "other"].includes(outfitLayer(i)));
+  if (!bases.length && !bottoms.length) return [items];
+  const count = Math.max(bases.length, bottoms.length, 1);
+  return Array.from({ length: count }, (_, index) => {
+    const base = bases.length ? bases[Math.min(index, bases.length - 1)] : null;
+    const bottom = bottoms.length ? bottoms[Math.min(index, bottoms.length - 1)] : null;
+    const pieces = [];
+    if (base) pieces.push(base);
+    if (bottom && !(base && isDressLike(base))) pieces.push(bottom);
+    pieces.push(...shared);
+    return pieces;
+  });
+}
+
+function OutfitDetails({ items }) {
+  return (
+    <ul className="mt-2 pt-3 border-t border-line/70 grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-ink-soft" data-testid="outfit-details-list">
+      {items.map((i) => (
+        <li key={i.key || i.name} className="flex justify-between gap-2">
+          <span className="min-w-0 truncate"><b className="text-ink">{i.name}</b>{i.size ? ` · size ${i.size}` : ""}</span>
+          <span className="shrink-0">{i.price != null && i.price !== "" ? dollars(i.price) : ""}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SingleOutfitComposition({ items = [], onRemove, compact = false, showDetails = false, setLabel = "Head-to-toe arrangement", setIndex = 0 }) {
   const by = {};
   items.forEach((i) => { const l = outfitLayer(i); (by[l] = by[l] || []).push(i); });
   const hasDress = (by.top || []).some((i) => /dress|jumper|one piece|romper|overall|set/.test(`${i.category} ${i.name}`.toLowerCase()));
@@ -187,8 +231,8 @@ export function OutfitComposition({ items = [], onRemove, compact = false, showD
   return (
     <section className="rounded-3xl border border-line bg-blush p-4" data-testid="outfit-composition" aria-label="Head-to-toe arrangement">
       <header className="flex items-baseline justify-between gap-3 mb-2">
-        <h3 className="font-heading font-bold text-sm text-ink">Head-to-toe arrangement</h3>
-        <p className="text-[11px] text-ink-soft" data-testid="outfit-composition-note">One continuous product-only layout — no figure.</p>
+        <h3 className="font-heading font-bold text-sm text-ink">{setLabel}</h3>
+        <p className="text-[11px] text-ink-soft" data-testid="outfit-composition-note">Product-only layout — no figure.</p>
       </header>
 
       <div className="relative mx-auto w-full max-w-[360px]" style={{ height: `${height}px` }} data-testid="outfit-single-layout">
@@ -229,17 +273,36 @@ export function OutfitComposition({ items = [], onRemove, compact = false, showD
         )}
       </div>
 
-      {showDetails && (
-        <ul className="mt-2 pt-3 border-t border-line/70 grid sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-ink-soft" data-testid="outfit-details-list">
-          {items.map((i) => (
-            <li key={i.key || i.name} className="flex justify-between gap-2">
-              <span className="min-w-0 truncate"><b className="text-ink">{i.name}</b>{i.size ? ` · size ${i.size}` : ""}</span>
-              <span className="shrink-0">{i.price != null && i.price !== "" ? dollars(i.price) : ""}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {showDetails && <OutfitDetails items={items} />}
     </section>
+  );
+}
+
+export function OutfitComposition({ items = [], onRemove, compact = false, showDetails = false }) {
+  const sets = buildOutfitSets(items);
+  if (sets.length <= 1) {
+    return <SingleOutfitComposition items={items} onRemove={onRemove} compact={compact} showDetails={showDetails} />;
+  }
+  return (
+    <div className="space-y-4" data-testid="outfit-separated-sets">
+      {sets.map((setItems, index) => (
+        <SingleOutfitComposition
+          key={`set-${index}-${setItems.map((i) => i.key || i.name).join("-")}`}
+          items={setItems}
+          onRemove={onRemove}
+          compact={compact}
+          showDetails={false}
+          setLabel={`Set ${index + 1} · head-to-toe`}
+          setIndex={index}
+        />
+      ))}
+      {showDetails && (
+        <section className="rounded-3xl border border-line bg-white p-4" data-testid="outfit-combined-details" aria-label="All selected pieces">
+          <h3 className="font-heading font-bold text-sm text-ink">All selected pieces</h3>
+          <OutfitDetails items={items} />
+        </section>
+      )}
+    </div>
   );
 }
 
