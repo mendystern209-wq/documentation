@@ -65,7 +65,9 @@ def depts(p: dict) -> set:
 
 def product_doc(p: dict) -> dict:
     ds = depts(p)
-    gender = "girl" if ds == {"Girls"} or ds == {"Girls", "Teens"} else "boy" if ds == {"Boys"} else "unisex"
+    has_boys = "Boys" in ds
+    has_girls = "Girls" in ds
+    gender = "boy" if has_boys and not has_girls else "girl" if has_girls and not has_boys else "unisex"
     title = (p.get("title") or "").lower()
     cat_label = p.get("category") or "Other"
     cat = "pajamas" if cat_label == "At home" and re.search(r"nightgown|pajama|pj", title) else "outerwear" if cat_label == "At home" else CATEGORY.get(cat_label, "tops")
