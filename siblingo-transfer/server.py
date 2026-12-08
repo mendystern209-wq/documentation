@@ -327,6 +327,57 @@ class FamilyInput(BaseModel):
     children: List[Child] = []
 
 
+VALID_CHILD_TYPES = {"boy", "girl", "baby_boy", "baby_girl", "teen_boy", "teen_girl"}
+VALID_FIT_PREFERENCES = {"fitted", "regular", "roomy"}
+
+
+def _child_save_errors(cd: dict) -> list:
+    errors = []
+    nick = (cd.get("nickname") or "").strip()
+    if not nick:
+        errors.append("Enter the child's nickname.")
+    elif len(nick) > 40:
+        errors.append("Keep the nickname under 40 characters.")
+    if (cd.get("type") or "") not in VALID_CHILD_TYPES:
+        errors.append("Choose a valid child type.")
+    birthday = (cd.get("birthday") or "").strip()
+    if birthday:
+        try:
+            from datetime import date as _date
+            parts = birthday.split("-")
+            if len(parts) != 3 or len(parts[0]) != 4 or len(parts[1]) != 2 or len(parts[2]) != 2:
+                raise ValueError
+            dob = _date(int(parts[0]), int(parts[1]), int(parts[2]))
+            if dob > _date.today():
+                errors.append("Birthday cannot be in the future.")
+            elif dob.year < 1990:
+                errors.append("Check the birthday year.")
+        except (TypeError, ValueError):
+            errors.append("Birthday must be a real date in YYYY-MM-DD format.")
+    for key, label, upper in (("height", "Height", 250), ("weight", "Weight", 500)):
+        raw = str(cd.get(key) or "").strip()
+        if raw:
+            try:
+                val = float(raw)
+                if val <= 0:
+                    errors.append(f"{label} must be more than zero.")
+                elif val > upper:
+                    errors.append(f"Check the {label.lower()} — the number looks too high.")
+            except (TypeError, ValueError):
+                errors.append(f"{label} must be a number, without words or symbols.")
+    if (cd.get("fit_preference") or "regular") not in VALID_FIT_PREFERENCES:
+        errors.append("Choose a valid fit preference.")
+    return errors
+
+
+def _validate_child_save(cd: dict) -> None:
+    cd["nickname"] = (cd.get("nickname") or "").strip()
+    cd["birthday"] = (cd.get("birthday") or "").strip()
+    errors = _child_save_errors(cd)
+    if errors:
+        raise HTTPException(400, " ".join(errors))
+
+
 def _sizing_hash(cd: dict) -> str:
     basis = {
         "brand_sizes": cd.get("brand_sizes") or [],
@@ -360,6 +411,7 @@ _SIZING_KEYS = ("measurements", "computed_sizes", "numeric_size", "consistent", 
 async def preview_child_sizing(child: Child, user: dict = Depends(get_current_user)):
     """Run the AI sizing computation for ONE child without saving — the parent reviews and confirms."""
     cd = child.model_dump()
+    _validate_child_save(cd)
     if not (cd.get("brand_sizes")):
         raise HTTPException(400, "Add at least one brand and size first.")
     ai = await ai_mod.compute_child_sizing(cd)
@@ -385,6 +437,7 @@ async def save_family(data: FamilyInput, user: dict = Depends(get_current_user))
     children_out = []
     for c in data.children:
         cd = c.model_dump()
+        _validate_child_save(cd)
         bs = cd.get("brand_sizes") or []
         prev = prev_children.get(cd["id"])
         # Phase 1: NO AI. Persist the parent's per-clothing-type entries exactly as given and
