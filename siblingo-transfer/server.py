@@ -2593,15 +2593,15 @@ async def create_saved_search(data: SavedSearchInput, user: dict = Depends(get_c
             bad, _ = await brand_readiness.unavailable_brands(user, f.get("brands") or [], f.get("child_ids") or [], ",".join(_search_occasions(f)), f.get("brand_mode") or "prefer")
             if bad:
                 raise HTTPException(400, f"{', '.join(bad)}: no verified official sizing for the selected children and occasion — remove {'it' if len(bad) == 1 else 'them'} before saving.")
-    sig = _search_signature(kind, data.filters)
-    existing = await db.saved_searches.find_one({"user_id": str(user["_id"]), "signature": sig})
-    if existing:
-        return {**_saved_search_public(existing), "duplicate": True}
     phone = sms_service.normalize_phone(user.get("phone") or "")
     if data.sms_alerts and not phone:
         raise HTTPException(400, "Add a mobile number in Know Me before turning on text alerts.")
     if data.sms_alerts and (not user.get("phone_verified") or user.get("phone_verified_number") != phone):
         raise HTTPException(400, "Verify this mobile number in Know Me before turning on text alerts.")
+    sig = _search_signature(kind, data.filters)
+    existing = await db.saved_searches.find_one({"user_id": str(user["_id"]), "signature": sig})
+    if existing:
+        return {**_saved_search_public(existing), "duplicate": True}
     email_opt_in = bool(user.get("email_alerts_default")) if data.email_alerts is None else bool(data.email_alerts)
     start = datetime.now(timezone.utc)
     expires_at, duration_label = _compute_expiry(start, data.watch_days, data.end_at, data.indefinite)
