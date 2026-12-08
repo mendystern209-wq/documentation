@@ -95,7 +95,7 @@ def token_form(token):
         "dress": "dress", "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
         "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
         "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
-        "blouses": "blouse", "tops": "top",
+        "blouses": "blouse", "tops": "top", "pjs": "pj",
     }.get(token)
     if plural:
         return plural
@@ -123,11 +123,25 @@ GARMENT_INTENTS = {
     "leggings": {"legging"},
     "jumper": {"jumper"},
     "robe": {"robe"},
+    "sweatshirt": {"sweatshirt"},
+    "blazer": {"blazer"},
+    "vest": {"vest"},
+    "jacket": {"jacket"},
+    "coat": {"coat"},
+    "suit": {"suit"},
+    "romper": {"romper"},
+    "onesie": {"onesie", "bodysuit"},
+    "footie": {"footie", "sleeper", "stretchy"},
+    "tunic": {"tunic"},
 }
 
 
 def garment_constraint(query_tokens):
     """Structured garment-type constraint for plain garment searches; descriptions alone never satisfy it."""
+    if {"night", "gown"} <= query_tokens:
+        return GARMENT_INTENTS["nightgown"]
+    if {"sweat", "shirt"} <= query_tokens:
+        return GARMENT_INTENTS["sweatshirt"]
     for specific in ("leggings", "nightgown", "cardigan", "jumper", "robe"):
         terms = GARMENT_INTENTS[specific]
         if query_tokens & terms:
