@@ -223,7 +223,7 @@ export default function DealCard({ deal, onGetLinks, testid, fits }) {
             <Link
               to={`/deal/${id}`}
             state={{ matchDeal: deal }}
-              aria-label={`View ${deal.name} collection`}
+              aria-label={`View the collection: ${deal.name}`}
               data-testid={`view-collection-btn-${id}`}
               className="flex items-center justify-center gap-1.5 h-12 px-5 rounded-full font-bold text-sm bg-brand text-white hover:bg-brand-hover shadow-md active:scale-95 transition-all w-full sm:w-auto"
             >

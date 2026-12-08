@@ -69,7 +69,7 @@ export default function Layout({ children }) {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:bg-brand focus:text-white focus:px-4 focus:py-2 focus:rounded-full" data-testid="skip-to-content">Skip to content</a>
       <header className="sticky top-0 z-[90] bg-white/90 backdrop-blur-md border-b border-line">
         <nav aria-label="Primary" className="max-w-7xl mx-auto px-4 md:px-8 h-20 flex items-center justify-between gap-3">
-          <button onClick={() => navigate("/")} className="flex min-w-0 min-h-11 items-center" aria-label="SIBLINGO home" data-testid="nav-logo-btn">
+          <button onClick={() => navigate("/")} className="flex min-w-0 min-h-11 items-center" aria-label="SIBLINGO Dressed. Matched. Done. — home" data-testid="nav-logo-btn">
             <Logo height="h-4 sm:h-6 lg:h-8" className="min-w-0" withTagline taglineClassName="hidden sm:block text-[8px] lg:text-[9px] mt-1 tracking-[0.16em]" />
           </button>
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1" data-testid="header-primary-links">
