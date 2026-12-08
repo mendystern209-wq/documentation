@@ -50,6 +50,21 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
     if (!user) { setAskSignIn(true); return; }
     navigate("/contribute?from=builder");
   };
+  const anchor = builder.items.find((i) => i.kind === "clothing" && (i.color || (i.colors || [])[0])) || builder.items.find((i) => i.kind === "clothing");
+  const anchorColor = anchor?.color || (anchor?.colors || [])[0] || "";
+  const laneForAudience = { girls: "Girls", boys: "Boys", baby: "Baby" }[anchor?.audience || ""] || "";
+  const browseMatch = (world, subcategory = "") => {
+    const params = new URLSearchParams();
+    if (laneForAudience) params.set("lane", laneForAudience);
+    if (world) params.set("section_world", world);
+    if (subcategory) params.set("subcategory", subcategory);
+    if (anchorColor) params.set("colors", `main:${String(anchorColor).toLowerCase()}`);
+    navigate(`/catalog?${params.toString()}`);
+  };
+  const matchButtons = [
+    ["Skirt", "Bottoms", "skirts"], ["Pants", "Bottoms", "pants"], ["Top", "Tops", ""],
+    ["Dress", "Dresses & one-pieces", "dresses"], ["Finishing", "Accessories", ""],
+  ];
   if (n === 0) {
     return (
       <section className="rounded-2xl border border-dashed border-brand/30 bg-white px-4 py-2.5 text-sm text-ink-soft" data-testid="builder-empty" aria-live="polite">
@@ -73,6 +88,10 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
           <button type="button" onClick={onBrowseAccessories} aria-pressed={accessoriesOpen} data-testid="builder-accessories-btn" className={`min-h-9 px-3 rounded-full border text-xs font-bold flex-1 sm:flex-none ${accessoriesOpen ? "bg-ink text-white border-ink" : "border-line text-ink"}`}>Finishing pieces</button>
           <button type="button" onClick={create} data-testid="builder-create-btn" className="min-h-9 px-4 rounded-full bg-brand text-white text-xs font-bold flex-1 sm:flex-none">Create listing</button>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-line/70 px-4 py-1.5" data-testid="builder-match-shortcuts">
+        <span className="text-[11px] font-bold text-ink-soft">Match next{anchorColor ? ` with ${anchorColor}` : ""}:</span>
+        {matchButtons.map(([label, world, sub]) => <button key={label} type="button" onClick={() => browseMatch(world, sub)} data-testid={`builder-match-${label.toLowerCase()}`} className="min-h-8 rounded-full border border-line bg-cream/60 px-2.5 text-[11px] font-bold text-ink hover:border-brand/50">{label}</button>)}
       </div>
       {open && (
         <div className="px-4 pb-3 space-y-2">

@@ -137,7 +137,7 @@ function loadCopyTray() {
   try { const raw = JSON.parse(localStorage.getItem(COPY_TRAY_KEY) || "[]"); return Array.isArray(raw) ? raw.filter((x) => x?.key && x?.product?.canonical_url && x?.variant) : []; } catch { return []; }
 }
 function copyTrayProduct(product, variant) {
-  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, departments: product.departments || [], gender: product.gender || "", variants: [variant] };
+  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, departments: product.departments || [], gender: product.gender || "", color: product.color || "", colors: product.colors || [], color_details: product.color_details || null, variants: [variant] };
 }
 
 
@@ -566,10 +566,11 @@ export default function LuluCatalog() {
   const [retry, setRetry] = useState(0);
   const update = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setPage(1); };
   useEffect(() => {
-    const q = searchParams.get("q");
-    const size = searchParams.get("size");
-    if (q !== null || size !== null) {
-      setFilters(f => ({ ...f, q: q ?? f.q, size: size ?? f.size }));
+    const keys = ["q", "size", "lane", "section_world", "subcategory", "colors", "category", "store", "occasion"];
+    const patch = {};
+    for (const key of keys) { const value = searchParams.get(key); if (value !== null) patch[key] = value; }
+    if (Object.keys(patch).length) {
+      setFilters(f => ({ ...f, ...patch }));
       setPage(1);
     }
   }, [searchParams]);
