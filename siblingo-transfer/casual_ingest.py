@@ -27,7 +27,7 @@ admin_router = APIRouter(prefix="/api/admin/casual/ingest", tags=["casual-ingest
 _state = {"running": False, "started_at": None, "finished_at": None, "progress": "", "error": ""}
 
 SERVICE_RE = re.compile(r"\b(shipping|delivery|gift ?card|pick-?up|donation|fee|errands?|gift wrapping|personalization|monogramming)\b", re.I)
-SIZE_LABEL_RE = re.compile(r"^(one size|x{0,2}[sml]|xp|p|xxl|[0-9][0-9mxt/ ]{0,9})$", re.I)
+SIZE_LABEL_RE = re.compile(r"^(one size|x{0,2}[sml]|xp|p|xxl|[0-9][0-9mxyt/ ]{0,9})$", re.I)
 SEASON_RE = re.compile(r"^(spring|summer|fall|winter)\s+20\d\d$", re.I)
 DEPARTMENT_VALUES = {"Baby", "Boys", "Girls", "Kids", "Layette"}
 NON_GARMENT_STATUSES = {"excluded_gift_card", "excluded_service"}
