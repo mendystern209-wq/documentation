@@ -1,7 +1,8 @@
 """Cross-retailer exact-size item search.
 
-This search compares exact merchant size labels only. It never converts sizes,
-predicts fit, or guesses availability; unverified stock is explicitly unknown.
+This search compares exact merchant size labels, including exact components explicitly
+printed inside one merchant label (4/5 can be found as 4 or 5). It never converts sizes,
+interpolates ranges, predicts fit, or guesses availability; unverified stock is explicitly unknown.
 """
 import asyncio
 import re
@@ -15,6 +16,7 @@ from db import db
 from listing_gate import SAFE_IMAGE_STATUSES
 from lulu_catalog import SHOPPABLE, parse_time, public_product, refresh_one, size_filter_key
 import size_display
+import merchant_sizes
 
 router = APIRouter(prefix="/api/item-search", tags=["item-search"])
 
@@ -122,7 +124,7 @@ def search_tokens(text):
 
 GARMENT_INTENTS = {
     "dress": {"dress", "jumper"},
-    "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby"},
+    "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby", "polo"},
     "pants": {"pant", "trouser", "legging"},
     "skirt": {"skirt"},
     "pajama": {"pajama", "pyjama", "pj", "nightgown", "ng"},
@@ -143,6 +145,7 @@ GARMENT_INTENTS = {
     "onesie": {"onesie", "bodysuit"},
     "footie": {"footie", "sleeper", "stretchy"},
     "tunic": {"tunic"},
+    "set": {"set", "outfit"},
 }
 
 
@@ -309,7 +312,7 @@ def float_price(value):
 
 
 def exact_variants(product, size):
-    return [v for v in product.get("variants", []) if size_filter_key(v.get("size", "")) == size_filter_key(size)]
+    return [v for v in product.get("variants", []) if merchant_sizes.matches(size_filter_key(size), size_filter_key(v.get("size", "")))]
 
 
 def exact_variant(product, size):
@@ -392,7 +395,7 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
             "match_strength": match_strength(candidate["score"]),
             "match_score": round(candidate["score"], 3),
             "checked_at": product.get("checked_at") if product.get("stock_verified") else None,
-            "note": "Exact merchant size label. The merchant confirms final price and availability at checkout; parents choose the final size.",
+            "note": "Exact merchant size label; a range label is shown exactly as the merchant prints it. The merchant confirms final price and availability at checkout; parents choose the final size.",
         })
     return rows
 
@@ -428,7 +431,7 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
         if excluded and excluded in retailer.casefold():
             continue
         sizes = [str(s).strip() for s in (p.get("sizes") or []) if str(s).strip()]
-        matched_size = next((s for s in sizes if size_filter_key(s) == size_filter_key(size)), None)
+        matched_size = next((s for s in sizes if merchant_sizes.matches(size_filter_key(size), size_filter_key(s))), None)
         type_product = {
             "title": " ".join([str(p.get("name") or ""), str(p.get("retailer_title") or "")]),
             "category": " ".join([str(p.get("category") or ""), str(p.get("clothing_type") or "")]),
@@ -546,7 +549,7 @@ async def item_search(
         "counts": counts,
         "retailers_searched": sorted({r["merchant"] for r in rows}),
         "notes": [
-            "Exact merchant size labels only — Siblingo never converts sizes or predicts fit in this search.",
+            "Exact merchant size labels only — when one merchant label prints two sizes (for example 4/5), either printed component may find that same label. Siblingo never converts sizes or predicts fit.",
             "Availability can change; confirm the exact size and final price with the merchant before checkout.",
         ],
     }

@@ -100,7 +100,7 @@ export default function ItemSizeSearch() {
     <div className="bg-white rounded-3xl border border-line shadow-card p-6 md:p-8">
       <p className="font-bold text-brand text-sm mb-2">FIND A MISSING SIZE</p>
       <h1 className="font-heading font-black text-3xl md:text-4xl text-ink">Search partner stores for one exact item and size.</h1>
-      <p className="mt-3 text-ink-soft max-w-3xl text-sm md:text-base">If a local store is missing one child’s size, search for the same or a similar item across Siblingo partner catalogs. We match exact merchant size labels only — no size conversion or fit prediction.</p>
+      <p className="mt-3 text-ink-soft max-w-3xl text-sm md:text-base">If a local store is missing one child’s size, search for the same or a similar item across Siblingo partner catalogs. We use exact merchant size evidence only — no size conversion or fit prediction. When one merchant label prints two sizes, such as 7/8, either printed size can find that same label.</p>
       <form onSubmit={submit} className="grid md:grid-cols-[1fr_220px_auto] gap-3 mt-6" data-testid="item-size-form">
         <label className="text-xs font-semibold text-ink">Item you want
           <div className="relative mt-1"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input value={form.q} onChange={e => setForm(f => ({ ...f, q: e.target.value }))} className={`${field} pl-9`} placeholder="Example: navy cardigan, hood jacket, shabbos dress" minLength={2} required /></div>
@@ -129,7 +129,7 @@ export default function ItemSizeSearch() {
         <p role="status" className="text-sm text-ink-soft">{results.length} exact-size {results.length === 1 ? "match" : "matches"} for “{data.query}” in size “{data.size}”{data.color ? ` in ${data.color}` : ""}{data.retailers_searched.length ? ` · ${data.retailers_searched.join(", ")}` : ""}</p>
         <p className="text-xs text-ink-muted">Exact labels only — parents choose the final size.</p>
       </div>
-      {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description. If the merchant uses a range label, enter it exactly — for example, 7/8 rather than only 8.</div>}
+      {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description. If the merchant prints a range label such as 7/8, entering either printed size can find it; the result still shows the merchant label exactly.</div>}
       <ResultSection title="Available in this size" results={available} />
       <ResultSection title="Exact size found — availability needs checking" results={unknown} />
       {unavailable.length > 0 && <details className="rounded-2xl border border-line bg-white p-4"><summary className="cursor-pointer font-bold text-ink">Sold-out exact matches ({unavailable.length})</summary><div className="pt-4"><ResultSection title="Sold out" results={unavailable} muted /></div></details>}
@@ -138,7 +138,7 @@ export default function ItemSizeSearch() {
 
     {!searched && <div className="grid md:grid-cols-3 gap-3 text-sm">
       <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">1. Describe the item.</strong><br /><span className="text-ink-soft">Use simple words like color and clothing type.</span></div>
-      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">2. Enter the exact missing size.</strong><br /><span className="text-ink-soft">Use the merchant’s exact size label. For Lulu Kids, girls often use numbers such as 8, while boys often use ranges such as 7/8. Copy the merchant label whenever you know it.</span></div>
+      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">2. Enter the exact missing size.</strong><br /><span className="text-ink-soft">Use the merchant’s exact size label when you know it. For Lulu Kids, girls often use numbers such as 8, while boys often use printed ranges such as 7/8; either printed part of the range can find that label.</span></div>
       <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">3. Check before checkout.</strong><br /><span className="text-ink-soft">The merchant confirms final availability, price, and checkout details.</span></div>
     </div>}
   </div>;

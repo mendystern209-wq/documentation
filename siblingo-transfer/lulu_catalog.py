@@ -28,6 +28,7 @@ from pymongo import UpdateOne
 
 from auth import require_admin
 from db import db
+import merchant_sizes
 
 router = APIRouter(prefix="/api/lulu", tags=["lulu"])
 admin_router = APIRouter(prefix="/api/admin/lulu", dependencies=[Depends(require_admin)])
@@ -364,7 +365,7 @@ def size_filter_key(value):
 
 
 def size_keys(size_param: str) -> set:
-    """Comma-separated exact merchant sizes chosen by the shopper (ORed). Casing/spacing only; never converted or guessed."""
+    """Comma-separated exact merchant sizes chosen by the shopper (ORed). A merchant-printed component of a range label can match that same label; never converted, interpolated, or guessed."""
     return {size_filter_key(x) for x in (size_param or "").split(",") if x.strip()}
 
 
@@ -569,7 +570,7 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     matched = []  # (matching_price, matching_sizes, row) — memoized rows are never mutated
     for p in rows:
         candidates = [v for v in p["variants"] if
-                      (not wanted or size_filter_key(v["size"]) in wanted) and
+                      (not wanted or any(merchant_sizes.matches(w, size_filter_key(v["size"])) for w in wanted)) and
                       (not in_stock or v["available"] is True) and
                       (ceiling is None or money_cents(v["price"]) <= ceiling)]
         if candidates:

@@ -70,6 +70,7 @@ import affiliation
 from retailer_verify import verify_retailer_products
 import sales_scan
 import sleepwear
+import merchant_sizes
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("uptoo")
@@ -1217,8 +1218,8 @@ def _child_qualifies(child: dict, item: dict, require_public: bool = True):
     matched = None
     if sizes:
         for cs in _child_candidate_sizes(child, item):
-            if cs in sizes:
-                matched = cs
+            matched = next((ms for ms in sizes if merchant_sizes.matches(cs, ms)), None)
+            if matched is not None:
                 break
         if matched is None:
             # Age-based retailer sizing ("8 Years", "6-12 Months"): the age-eligibility check above
