@@ -97,6 +97,19 @@ def explicit_occasions(description):
     return list(dict.fromkeys(out))
 
 
+def explicit_seasons(p):
+    """Canonical season labels copied only from the merchant's own season/year tags."""
+    tags = p.get("merchant_tags") or []
+    if p.get("season"):
+        tags = [*tags, p["season"]]
+    out = []
+    for tag in tags:
+        m = re.match(r"^(spring|summer|fall|winter)\s+20\d\d$", str(tag).strip().casefold())
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
 def depts(p):
     return {d for d in (p.get("departments") or []) if d in DEPTS}
 
@@ -168,7 +181,7 @@ def product_doc(p, parsed, group_key, occasions):
            "stock_verified": bool(p.get("stock_verified", True)), "stock_checked_at": p.get("checked_at"), "image_provenance": "retailer_product_page", "image_rights_basis": "retailer_product_page",
            "trusted_store": True, "gender": gender, "department": "baby" if ds == {"Baby"} else "kids", "category": cat, "clothing_type": cat,
            "listing_class": "main_outfit", "style_group": group_key, "occasions": occasions, "occasion": occasions[0] if occasions else "",
-           "seasons": ["all_seasons"], "sizes": sizes, "stock_by_size": stock,
+           "seasons": explicit_seasons(p), "sizes": sizes, "stock_by_size": stock,
            "price": min(prices) if prices else None, "currency": "USD", "availability": "in_stock" if any(stock.values()) else "out_of_stock",
            "image": p.get("image_url"), "image_status": "verified_skin_free", "image_approved": True, "image_source": "screened_product_only_storefront_cdn",
            "canonical_url": p["canonical_url"], "source_url": p["canonical_url"], "url": p["canonical_url"], "link_verified": True, "price_verified": True,
