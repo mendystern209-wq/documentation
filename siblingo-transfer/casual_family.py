@@ -186,7 +186,7 @@ def product_doc(p, parsed, group_key, occasions):
            "image": p.get("image_url"), "image_status": "verified_skin_free", "image_approved": True, "image_source": "screened_product_only_storefront_cdn",
            "canonical_url": p["canonical_url"], "source_url": p["canonical_url"], "url": p["canonical_url"], "link_verified": True, "price_verified": True,
            "price_checked_at": p.get("checked_at"), "approved": True, "hidden": False, "status": "published", "content_approved": True, "sizing_approved": False,
-           "modest": True, "last_verified": now_iso(), "updated_at": now_iso()}
+           "last_verified": now_iso(), "updated_at": now_iso()}
     if p.get("checked_at"):
         doc["retailer_check"] = {"status": "verified", "at": p["checked_at"]}
     evidence_sentence = match_sentence(p.get("description"))
