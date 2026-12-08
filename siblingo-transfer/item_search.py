@@ -110,6 +110,7 @@ def search_tokens(text):
     cleaned = re.sub(r"\bp\.?\s*j\.?\b", " pajama ", cleaned)
     cleaned = re.sub(r"\bnight\s+gown\b", "nightgown", cleaned)
     cleaned = re.sub(r"\bsweat\s+shirt\b", "sweatshirt", cleaned)
+    cleaned = re.sub(r"\bt\s*-?\s*shirt\b", "tshirt", cleaned)
     cleaned = re.sub(r"\b(?:bathing|swimming)\s+suits?\b", " swim suit ", cleaned)
     cleaned = re.sub(r"\bswim\s*suits?\b|\bswimwear\b", " swim suit ", cleaned)
     return {
@@ -120,7 +121,7 @@ def search_tokens(text):
 
 GARMENT_INTENTS = {
     "dress": {"dress", "jumper"},
-    "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
+    "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby"},
     "pants": {"pant", "trouser", "legging"},
     "skirt": {"skirt"},
     "pajama": {"pajama", "pyjama", "pj", "nightgown", "ng"},
@@ -201,10 +202,11 @@ def garment_type_ok(product, constraint, query_tokens=None):
 
 
 GARMENT_TOKEN_SYNONYMS = {
-    "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
+    "shirt": {"shirt", "blouse", "top", "tee", "tshirt", "rugby"},
     "blouse": {"blouse", "shirt", "top"},
-    "top": {"top", "shirt", "blouse", "tee"},
-    "tee": {"tee", "shirt", "top"},
+    "top": {"top", "shirt", "blouse", "tee", "tshirt"},
+    "tee": {"tee", "tshirt", "shirt", "top"},
+    "tshirt": {"tshirt", "tee", "shirt", "top"},
     "rugby": {"rugby", "shirt"},
     "pant": {"pant", "trouser", "legging"},
     "trouser": {"trouser", "pant"},
