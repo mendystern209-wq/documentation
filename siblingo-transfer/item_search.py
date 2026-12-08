@@ -200,6 +200,25 @@ def garment_type_ok(product, constraint, query_tokens=None):
     return False
 
 
+GARMENT_TOKEN_SYNONYMS = {
+    "shirt": {"shirt", "blouse", "top", "tee", "rugby"},
+    "blouse": {"blouse", "shirt", "top"},
+    "top": {"top", "shirt", "blouse", "tee"},
+    "tee": {"tee", "shirt", "top"},
+    "rugby": {"rugby", "shirt"},
+    "pant": {"pant", "trouser", "legging"},
+    "trouser": {"trouser", "pant"},
+    "onesie": {"onesie", "bodysuit"},
+    "bodysuit": {"bodysuit", "onesie"},
+    "footie": {"footie", "sleeper", "stretchy"},
+    "sleeper": {"sleeper", "footie", "stretchy"},
+}
+
+
+def token_match(token, text_tokens):
+    return bool(({token} | GARMENT_TOKEN_SYNONYMS.get(token, set())) & text_tokens)
+
+
 def relevance(query, text):
     q = search_tokens(query)
     if not q:
@@ -212,7 +231,7 @@ def relevance(query, text):
     requested_colors = q & COLOR_TOKENS
     matched_colors = requested_colors & t
     if core:
-        core_overlap = len(core & t) / len(core)
+        core_overlap = sum(1 for token in core if token_match(token, t)) / len(core)
         if core_overlap == 0:
             return 0.0
         color_overlap = len(matched_colors) / max(1, len(requested_colors))
@@ -224,7 +243,7 @@ def relevance(query, text):
         if requested_colors and not matched_colors:
             return min(score, 0.44)
         return score
-    overlap = len(q & t) / len(q)
+    overlap = sum(1 for token in q if token_match(token, t)) / len(q)
     phrase_bonus = 0.2 if query.casefold().strip() in (text or "").casefold() else 0.0
     return min(1.0, overlap + phrase_bonus)
 
