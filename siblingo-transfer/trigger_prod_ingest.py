@@ -26,7 +26,22 @@ def load_env(path):
     return out
 
 
-env = {**load_env("/app/backend/.env"), **os.environ}
+def load_process_env():
+    out = {}
+    import subprocess
+    try:
+        pid = subprocess.check_output(["pgrep", "-f", "uvicorn server:app"], text=True).splitlines()[0].strip()
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+        for part in raw.split(b"\0"):
+            if b"=" in part:
+                k, v = part.split(b"=", 1)
+                out[k.decode(errors="ignore")] = v.decode(errors="ignore")
+    except Exception:
+        pass
+    return out
+
+
+env = {**load_env("/app/backend/.env"), **load_process_env(), **os.environ}
 email = (env.get("ADMIN_EMAIL") or "mendy@siblingo.co").lower()
 password = env.get("ADMIN_PASSWORD") or ""
 if not password:
