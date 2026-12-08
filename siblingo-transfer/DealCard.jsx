@@ -76,7 +76,7 @@ export const countsLine = (deal) => {
   const c = parents ? ` · ${parents} distinct product${parents === 1 ? "" : "s"}` : "";
   return a + b + c;
 };
-export const totalLabel = (deal) => (deal.coverage_total_price != null || deal.budget_summary?.selected_total != null ? "Your selected family total" : (deal.complete_the_look || (deal.extras_count || 0) > 0 ? "Collection total" : "Complete outfit total"));
+export const totalLabel = (deal) => (deal.coverage_total_price != null || deal.budget_summary?.selected_total != null ? "Your selected family total" : "Collection total");
 
 export default function DealCard({ deal, onGetLinks, testid, fits }) {
   const { user } = useAuth();
