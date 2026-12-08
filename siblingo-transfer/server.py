@@ -1169,7 +1169,7 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
         else:
             add(vals_universal, size)
 
-    direct_keys = ["size"]
+    direct_keys = [] if item_cat == "footwear" else ["size"]
     if item_cat == "tops":
         direct_keys.append("top_size")
     elif item_cat == "bottoms":
@@ -1177,6 +1177,7 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
     elif item_cat == "dresses":
         direct_keys.append("dress_size")
     elif item_cat == "footwear":
+        # A generic clothing size must never satisfy a numeric shoe size. Footwear uses its own domain.
         direct_keys.append("shoe_size")
     elif not item:
         direct_keys.extend(["top_size", "bottom_size", "dress_size", "shoe_size"])
