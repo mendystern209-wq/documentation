@@ -139,8 +139,26 @@ def float_price(value):
         return None
 
 
+def exact_variants(product, size):
+    return [v for v in product.get("variants", []) if size_filter_key(v.get("size", "")) == size_filter_key(size)]
+
+
 def exact_variant(product, size):
-    return next((v for v in product.get("variants", []) if size_filter_key(v.get("size", "")) == size_filter_key(size)), None)
+    return next(iter(exact_variants(product, size)), None)
+
+
+def variant_for_color(variants, color):
+    """Choose a same-size variant whose merchant color evidence matches; False means all color-evidenced variants conflict."""
+    unknown = []
+    for variant in variants:
+        match = exact_variant_color_match(variant, color)
+        if match is True:
+            return variant, True
+        if match is None:
+            unknown.append(variant)
+    if unknown:
+        return unknown[0], None
+    return (variants[0] if variants else None), False
 
 
 async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3, limit=12):
@@ -150,9 +168,10 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
         product = public_product(handle)
         if excluded and excluded in (product.get("retailer") or "").casefold():
             continue
-        variant = exact_variant(product, size)
-        if not variant:
+        variants = exact_variants(product, size)
+        if not variants:
             continue
+        variant, variant_match = variant_for_color(variants, color)
         text = " ".join([
             product.get("title", ""), product.get("handle", ""), product.get("category", ""),
             " ".join(product.get("departments") or []), product.get("description", ""),
@@ -160,7 +179,6 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
         ])
         score = relevance(query, text)
         details = product.get("color_details") or {}
-        variant_match = exact_variant_color_match(variant, color)
         color_ok = variant_match if variant_match is not None else color_matches(text, color, details.get("merchant_families") or [], details.get("pixels") or [])
         if score >= 0.3 and color_ok:
             base_rows.append({"handle": handle, "score": score})
@@ -182,8 +200,9 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
         handle = candidate["handle"]
         source = SHOPPABLE[handle]
         product = public_product(handle)
-        variant = exact_variant(product, size)
-        if not variant or product.get("removed"):
+        variants = exact_variants(product, size)
+        variant, variant_match = variant_for_color(variants, color)
+        if not variant or variant_match is False or product.get("removed"):
             continue
         available = variant.get("available")
         rows.append({
