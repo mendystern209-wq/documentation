@@ -137,7 +137,7 @@ function loadCopyTray() {
   try { const raw = JSON.parse(localStorage.getItem(COPY_TRAY_KEY) || "[]"); return Array.isArray(raw) ? raw.filter((x) => x?.key && x?.product?.canonical_url && x?.variant) : []; } catch { return []; }
 }
 function copyTrayProduct(product, variant) {
-  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, departments: product.departments || [], gender: product.gender || "", color: product.color || "", colors: product.colors || [], color_details: product.color_details || null, variants: [variant] };
+  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, merchant_category: product.merchant_category || "", clothing_type: product.clothing_type || "", departments: product.departments || [], gender: product.gender || "", color: product.color || "", colors: product.colors || [], color_details: product.color_details || null, external_partner: Boolean(product.external_partner), affiliate_url: product.affiliate_url || "", affiliate_url_by_size: product.affiliate_url_by_size || null, variants: [variant] };
 }
 
 
@@ -363,6 +363,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   const shoppingReady = p.shopping_ready !== false;
+  const externalPartner = Boolean(p.external_partner);
   const availabilityCheckable = shoppingReady && p.availability_checkable !== false;
   const limitation = p.unavailable_reason || `${p.retailer || "The merchant"} does not provide enough exact product information for Siblingo to check this item.`;
   async function verify() {
@@ -400,14 +401,14 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
         </select>
         {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />Guide</a>}
       </div>
-      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent(p.retailer || "Lulu Kids Clothing")}`}>Find this size at other stores</Link></>}</p>}
+      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? (externalPartner ? "This size was available in the latest partner catalog." : "This size is available.") : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent(p.retailer || "Lulu Kids Clothing")}`}>Find this size at other stores</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before adding it."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add to cart: ${p.title} for ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Add to cart</button>
+          {!externalPartner ? <button type="button" disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before adding it."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add to cart: ${p.title} for ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Add to cart</button> : variant?.affiliate_url ? <a href={variant.affiliate_url} target="_blank" rel="noreferrer" data-testid={`open-exact-partner-item-${p.handle}`} className="min-h-9 rounded-full bg-brand py-1.5 text-center text-sm font-bold leading-6 text-white">Open exact item</a> : <span className="min-h-9 rounded-full border border-line py-1.5 text-center text-sm font-bold leading-6 text-ink-muted">Choose a size</span>}
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
         <button disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before copying it."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy for listing: ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`copy-listing-${p.handle}`} className={`w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Copy for listing</button>
-        {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
+        {shoppingEnabled && !externalPartner && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
         {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
       </div>
@@ -518,7 +519,8 @@ export default function LuluCatalog() {
     const remaining = [];
     const problems = [];
     for (const entry of copyTray) {
-      const result = addItem(next, entry.product, entry.variant, "clothing");
+      const kind = entry.product.category === "Accessories" || entry.product.external_partner ? "accessory" : "clothing";
+      const result = addItem(next, entry.product, entry.variant, kind);
       if (result.ok) { next = result.builder; added += 1; }
       else {
         if (!/already in your listing/i.test(result.reason)) { remaining.push(entry); problems.push(result.reason); }

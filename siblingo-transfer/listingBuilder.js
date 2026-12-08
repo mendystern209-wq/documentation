@@ -61,7 +61,7 @@ export function itemFromCatalog(product, variant, kind = "clothing") {
     name: product.title || product.name, retailer: product.retailer || "Lulu Kids",
     canonical_url: product.canonical_url, image_url: product.image_url || product.image || "",
     affiliate_url: product.affiliate_url || "", affiliate_url_by_size: product.affiliate_url_by_size || null,
-    category: String(product.category || "").toLowerCase(), audience: audienceFor(product), kind,
+    category: String((product.category === "Accessories" && (product.merchant_category || product.clothing_type)) || product.category || "").toLowerCase(), audience: audienceFor(product), kind,
     color: product.color || "", colors: product.colors || [], color_details: product.color_details || null,
     size: displaySize(variant?.size || ""), variant_id: variant?.id || "", price: variant?.price != null ? Number(variant.price) : product.price != null ? Number(product.price) : null,
   };

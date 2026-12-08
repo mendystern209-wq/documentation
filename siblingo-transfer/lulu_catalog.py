@@ -68,6 +68,89 @@ def availability_checkable(p: dict) -> bool:
     return bool(p.get("shopify_product_id") and any(positive_price(v.get("price")) for v in p.get("variants") or []))
 
 
+ACCESSORY_CLASSES = ("finishing_piece", "accessory")
+ACCESSORY_CATEGORIES = ("socks", "tights", "tights_socks", "hat", "hats", "cap", "caps", "shoes", "shoe socks", "footwear", "hair", "hair_accessory", "hair_accessories", "belt", "jewelry", "accessory", "accessories")
+_accessory_rows_memo = {"at": 0.0, "rows": []}
+
+
+def external_accessory_row(p: dict):
+    """Public catalog shape for an owner-approved partner accessory backed by exact Impact/merchant feed rows."""
+    variants = []
+    by_sku = p.get("affiliate_urls_by_sku") or {}
+    for index, v in enumerate(p.get("variants") or []):
+        try:
+            cents = money_cents(v.get("price"))
+        except (ValueError, ArithmeticError):
+            cents = 0
+        if cents <= 0:
+            continue
+        sku = str(v.get("sku") or "").strip()
+        size = str(v.get("size") or "One Size").strip()
+        variants.append({
+            "id": f"impact:{sku or p.get('id')}:{index}", "sku": sku, "size": size,
+            "price": cents / 100, "available": v.get("availability") == "in_stock",
+            **({"original_price": money_cents(v.get("original_price")) / 100} if v.get("original_price") else {}),
+            "affiliate_url": v.get("affiliate_url") or by_sku.get(sku) or p.get("affiliate_url"),
+            "availability_source": "partner_catalog",
+        })
+    if not variants:
+        return None
+    base = {
+        "handle": p.get("id"), "title": p.get("name") or p.get("retailer_title") or "Accessory",
+        "image_url": p.get("image"), "retailer": p.get("retailer") or p.get("merchant") or "PatPat",
+        "merchant": p.get("merchant") or p.get("retailer") or "PatPat",
+        "canonical_url": p.get("canonical_url"), "description": p.get("description") or "",
+        "category": p.get("category") or "accessories", "clothing_type": p.get("clothing_type") or p.get("category") or "accessories",
+        "departments": p.get("departments") or [], "occasions": [], "season": "",
+        "variants": variants,
+    }
+    row = apply_display_category(dict(base), {**p, "title": base["title"], "category": p.get("category") or "accessories", "clothing_type": base["clothing_type"]})
+    if row.get("category") != "Accessories":
+        row["category"] = "Accessories"
+        row["section_world"] = "Accessories"
+    if not row.get("subtype"):
+        row["subtype"] = "other"
+    row.update({
+        "external_partner": True, "affiliate_network": p.get("affiliate_network") or "Impact",
+        "shopping_ready": bool(row.get("image_url") and row.get("canonical_url") and any(v.get("affiliate_url") for v in variants)),
+        "availability_checkable": True, "in_stock": any(v["available"] for v in variants),
+        "merchant_limitation": "This partner accessory uses the latest official Impact/PatPat catalog evidence; final price and stock are confirmed by PatPat.",
+        "photo_status": "approved_partner_product_photo", "source": p.get("source") or "impact_partner_catalog",
+        "price_from": min(v["price"] for v in variants), "stock_verified": bool(p.get("stock_verified")),
+        "last_verified": p.get("last_verified"), "color": p.get("color") or "", "colour_source": p.get("colour_source"),
+        "affiliate_url": p.get("affiliate_url"), "affiliate_url_by_size": {v["size"]: v.get("affiliate_url") for v in variants if v.get("affiliate_url")},
+    })
+    try:
+        import color_enrichment
+        colors, details = color_enrichment.merged_details({**row, "handle": row["handle"]}, [])
+        row["colors"] = colors
+        row["color_details"] = details
+    except Exception:
+        row["colors"] = []
+    return row
+
+
+async def approved_accessory_rows():
+    import time as _t
+    if _t.monotonic() - _accessory_rows_memo["at"] < 60:
+        return list(_accessory_rows_memo["rows"])
+    q = {"approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True},
+         "image_approved": True, "price_verified": True, "link_verified": True,
+         "status": {"$nin": ["draft", "archived", "rejected"]}, "review_status": {"$ne": "rejected"},
+         "$or": [{"listing_class": {"$in": list(ACCESSORY_CLASSES)}}, {"category": {"$in": list(ACCESSORY_CATEGORIES)}}, {"clothing_type": {"$in": list(ACCESSORY_CATEGORIES)}}]}
+    docs = await db.products.find(q, {"_id": 0}).to_list(200)
+    rows = []
+    for doc in docs:
+        try:
+            row = external_accessory_row(doc)
+            if row:
+                rows.append(row)
+        except Exception:
+            LOG.info("approved accessory skipped for catalog", exc_info=True)
+    _accessory_rows_memo.update(at=_t.monotonic(), rows=rows)
+    return list(rows)
+
+
 SHOPPABLE = {h: p for h, p in PRODUCTS.items() if shopping_ready(p)}
 
 
@@ -636,7 +719,8 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
                   page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=48), max_price: str = "", sort: str = "featured"):
     all_rows = catalog_rows()
     removed = [p["handle"] for p in all_rows if p.get("removed")]  # storefront disappearance is explicit; incomplete records are still browsable
-    rows = [p for p in all_rows if not p.get("removed")]
+    accessory_rows = await approved_accessory_rows()
+    rows = [p for p in all_rows if not p.get("removed")] + accessory_rows
     wanted = size_keys(size)
     facets = catalog_facets(rows)
     saved_handles = set(saved.split(",")) if saved else None
@@ -694,8 +778,10 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
                                 "products": [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in one_matched[:12]]})
     start = (page - 1) * limit
     products = [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in matched[start:start + limit]]
-    body = {"products": products, "total": len(matched), "catalog_total": len(PUBLIC), "listed_total": len(PUBLIC) - len(removed), "removed_at_store": len(removed),
-            "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE), "incomplete_total": len(PUBLIC) - len(SHOPPABLE),
+    base_total = len(PUBLIC) + len(accessory_rows)
+    accessory_ready = sum(1 for p in accessory_rows if p.get("shopping_ready"))
+    body = {"products": products, "total": len(matched), "catalog_total": base_total, "listed_total": base_total - len(removed), "removed_at_store": len(removed),
+            "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE) + accessory_ready, "incomplete_total": len(PUBLIC) - len(SHOPPABLE) + len(accessory_rows) - accessory_ready,
             "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split,
             "tracking_enabled": await tracking_enabled_cached(), "refreshing": _refreshing,
             "last_refresh": _last_run, "refresh_failures": _last_errors}
@@ -704,8 +790,13 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
 
 @router.get("/products/{handle}/availability")
 async def availability(handle: str):
-    await refresh_one(handle, force=True)
-    return public_product(handle)
+    if handle in PRODUCTS:
+        await refresh_one(handle, force=True)
+        return public_product(handle)
+    accessory = next((r for r in await approved_accessory_rows() if r["handle"] == handle), None)
+    if accessory:
+        return {**accessory, "checked_at": accessory.get("last_verified") or now().isoformat()}
+    raise HTTPException(404, "Product not found")
 
 
 class CheckoutInput(BaseModel):
