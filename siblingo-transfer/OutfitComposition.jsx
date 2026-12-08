@@ -16,7 +16,7 @@ export function outfitLayer(item) {
   if (/sock|tight/.test(c) && !/dress|set/.test(item.category || "")) return "legs";
   if (/hat|beanie|headband|bow|hair|clip|barrette|kippah|yarmulke|cap\b|turban|scrunchie/.test(c)) return "head";
   if (/skirt|pant|trouser|short|legging|jean|bottom/.test(c)) return "bottom";
-  if (/outerwear|jacket|coat|cardigan|vest|blazer|sweater|robe|parka|puffer/.test(c)) return "outer";
+  if (/outerwear|jacket|coat|cardigan|vest|blazer|sweater|hoodie|sweatshirt|pullover|robe|parka|puffer/.test(c)) return "outer";
   if (/dress|top|shirt|blouse|jumper|one piece|set|overall|romper|pajama|sleep|at home|clothing|tunic|polo/.test(c)) return "top";
   return "other";
 }
