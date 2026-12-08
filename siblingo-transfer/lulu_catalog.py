@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ConfigDict
+from pymongo import UpdateOne
 
 from auth import require_admin
 from db import db
@@ -169,6 +170,22 @@ async def graphql(query, variables, endpoint=ENDPOINT):
             await asyncio.sleep(0.5 * (attempt + 1))
 
 
+async def persist_inventory(result):
+    try:
+        doc = dict(result)
+        doc["_id"] = result["handle"]
+        await db.merchant_inventory_cache.replace_one({"_id": result["handle"]}, doc, upsert=True)
+    except Exception:  # noqa: BLE001
+        LOG.exception("Inventory cache persistence failed for %s", result.get("handle"))
+
+
+async def load_inventory_cache():
+    async for doc in db.merchant_inventory_cache.find({}):
+        handle = doc.pop("_id", None)
+        if handle in PUBLIC:
+            _cache[handle] = doc
+
+
 async def refresh_one(handle, force=False):
     if handle not in PUBLIC:
         raise HTTPException(404, "Product unavailable")
@@ -189,6 +206,7 @@ async def refresh_one(handle, force=False):
                 if not p:
                     result = {"handle": handle, "checked_at": now().isoformat(), "variants": [], "removed": True}
                     _cache[handle] = result
+                    await persist_inventory(result)
                     return result
                 if p["id"] != PUBLIC[handle]["shopify_product_id"] or p["handle"] != query_handle:
                     raise HTTPException(503, "Product identity needs review")
@@ -218,6 +236,7 @@ async def refresh_one(handle, force=False):
                 raise HTTPException(503, "Duplicate variant identity")
             result = {"handle": handle, "checked_at": now().isoformat(), "variants": variants, "removed": False}
             _cache[handle] = result
+            await persist_inventory(result)
             return result
 
 
@@ -836,6 +855,13 @@ async def refresh_all():
                 _cache[handle] = {"handle": handle, "checked_at": checked_at, "variants": variants, "removed": False}
             except Exception:  # noqa: BLE001
                 errors += 1
+        updates = []
+        for handle, result in _cache.items():
+            doc = dict(result)
+            doc["_id"] = handle
+            updates.append(UpdateOne({"_id": handle}, {"$set": doc}, upsert=True))
+        for start_index in range(0, len(updates), 500):
+            await db.merchant_inventory_cache.bulk_write(updates[start_index:start_index + 500], ordered=False)
         _last_errors = errors
         _last_run = now().isoformat()
         LOG.info("Bulk refresh complete: products=%s lulu_storefront=%s casual_storefront=%s failures=%s", len(PUBLIC), len(store), len(casual_store), errors)
@@ -867,6 +893,7 @@ async def refresh_loop():
 async def start():
     try:
         await reload_catalog()
+        await load_inventory_cache()
     except Exception:  # noqa: BLE001
         LOG.exception("Lulu catalog reload failed; serving the reviewed seed only")
     if os.environ.get("STARTUP_WRITES", "1").lower() in {"0", "off", "false", "readonly"}:
