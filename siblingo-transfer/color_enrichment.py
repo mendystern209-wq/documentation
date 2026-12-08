@@ -103,7 +103,7 @@ def _nearest_family(r, g, b):
         return "red"
     if 0.84 <= h < 0.93:
         if s < 0.55 and h < 0.92:
-            return "purple"
+            return "pink" if v > 0.75 else "purple"
         return "pink" if s < 0.72 or v > 0.58 else "purple"
     if h < 0.12:
         return "orange"
