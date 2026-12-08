@@ -317,13 +317,18 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
     }, projection).limit(limit).to_list(limit)
     rows = []
     excluded = exclude_retailer.casefold().strip()
+    type_constraint = garment_constraint(search_tokens(query))
     for p in docs:
         retailer = (p.get("retailer") or p.get("seller") or p.get("store") or p.get("brand") or "").strip()
         if excluded and excluded in retailer.casefold():
             continue
         sizes = [str(s).strip() for s in (p.get("sizes") or []) if str(s).strip()]
         matched_size = next((s for s in sizes if size_filter_key(s) == size_filter_key(size)), None)
-        if not matched_size:
+        type_product = {
+            "title": " ".join([str(p.get("name") or ""), str(p.get("retailer_title") or "")]),
+            "category": " ".join([str(p.get("category") or ""), str(p.get("clothing_type") or "")]),
+        }
+        if not matched_size or not garment_type_ok(type_product, type_constraint):
             continue
         text = " ".join([
             str(p.get("name") or ""), str(p.get("retailer_title") or ""), str(p.get("brand") or ""),
