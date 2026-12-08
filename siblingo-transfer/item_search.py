@@ -95,7 +95,7 @@ def token_form(token):
         "dress": "dress", "dresses": "dress", "pants": "pant", "shirts": "shirt", "skirts": "skirt",
         "pajamas": "pajama", "pyjamas": "pyjama", "leggings": "legging", "sweaters": "sweater",
         "cardigans": "cardigan", "nightgowns": "nightgown", "trousers": "trouser", "jumpers": "jumper",
-        "blouses": "blouse", "tops": "top", "pjs": "pajama", "pj": "pajama",
+        "blouses": "blouse", "tops": "top", "pjs": "pajama", "pj": "pajama", "swimsuits": "swimsuit",
     }.get(token)
     if plural:
         return plural
@@ -110,6 +110,7 @@ def search_tokens(text):
     cleaned = re.sub(r"\bp\.?\s*j\.?\b", " pajama ", cleaned)
     cleaned = re.sub(r"\bnight\s+gown\b", "nightgown", cleaned)
     cleaned = re.sub(r"\bsweat\s+shirt\b", "sweatshirt", cleaned)
+    cleaned = re.sub(r"\bswim\s*suits?\b|\bswimwear\b", " swim suit ", cleaned)
     return {
         token_form(t) for t in re.findall(r"[a-z0-9]+", cleaned)
         if t not in STOPWORDS and len(t) > 1
@@ -134,6 +135,7 @@ GARMENT_INTENTS = {
     "jacket": {"jacket"},
     "coat": {"coat"},
     "suit": {"suit"},
+    "swimwear": {"swimsuit", "swim", "swimwear"},
     "romper": {"romper"},
     "onesie": {"onesie", "bodysuit"},
     "footie": {"footie", "sleeper", "stretchy"},
@@ -147,13 +149,13 @@ def garment_constraint(query_tokens):
         return GARMENT_INTENTS["nightgown"]
     if {"sweat", "shirt"} <= query_tokens:
         return GARMENT_INTENTS["sweatshirt"]
-    for specific in ("leggings", "nightgown", "cardigan", "jumper", "robe"):
+    for specific in ("leggings", "nightgown", "cardigan", "jumper", "robe", "swimwear"):
         terms = GARMENT_INTENTS[specific]
         if query_tokens & terms:
             return terms
     matches = []
     for canonical, terms in GARMENT_INTENTS.items():
-        if canonical in ("leggings", "nightgown", "cardigan", "jumper", "robe"):
+        if canonical in ("leggings", "nightgown", "cardigan", "jumper", "robe", "swimwear"):
             continue
         if query_tokens & terms:
             matches.append(terms)
@@ -174,9 +176,20 @@ def garment_token_list(text):
     ]
 
 
-def garment_type_ok(product, constraint):
+def swimwear_product(product):
+    text = " ".join(str(product.get(key) or "") for key in ("title", "category")).casefold()
+    return bool(re.search(r"\bswim\s*suits?\b|\bswimsuits?\b|\bswimwear\b", text))
+
+
+def garment_type_ok(product, constraint, query_tokens=None):
     if not constraint:
         return True
+    query_tokens = query_tokens or set()
+    is_swimwear = swimwear_product(product)
+    if constraint == GARMENT_INTENTS["swimwear"]:
+        return is_swimwear
+    if constraint == GARMENT_INTENTS["suit"] and is_swimwear and not (query_tokens & GARMENT_INTENTS["swimwear"]):
+        return False
     # The final garment noun in the merchant title is the product's head type: a shirt-style
     # dress is a dress, and a dressy skirt is a skirt. Category is only a fallback for vague titles.
     for text in (product.get("title", ""), product.get("category", "")):
@@ -250,14 +263,15 @@ def variant_for_color(variants, color):
 
 async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3, limit=12):
     excluded = exclude_retailer.casefold().strip()
-    type_constraint = garment_constraint(search_tokens(query))
+    query_tokens = search_tokens(query)
+    type_constraint = garment_constraint(query_tokens)
     base_rows = []
     for handle in SHOPPABLE:
         product = public_product(handle)
         if excluded and excluded in (product.get("retailer") or "").casefold():
             continue
         variants = exact_variants(product, size)
-        if not variants or not garment_type_ok(product, type_constraint):
+        if not variants or not garment_type_ok(product, type_constraint, query_tokens):
             continue
         variant, variant_match = variant_for_color(variants, color)
         text = " ".join([
@@ -336,7 +350,8 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
     }, projection).limit(limit).to_list(limit)
     rows = []
     excluded = exclude_retailer.casefold().strip()
-    type_constraint = garment_constraint(search_tokens(query))
+    query_tokens = search_tokens(query)
+    type_constraint = garment_constraint(query_tokens)
     for p in docs:
         retailer = (p.get("retailer") or p.get("seller") or p.get("store") or p.get("brand") or "").strip()
         if excluded and excluded in retailer.casefold():
@@ -347,7 +362,7 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
             "title": " ".join([str(p.get("name") or ""), str(p.get("retailer_title") or "")]),
             "category": " ".join([str(p.get("category") or ""), str(p.get("clothing_type") or "")]),
         }
-        if not matched_size or not garment_type_ok(type_product, type_constraint):
+        if not matched_size or not garment_type_ok(type_product, type_constraint, query_tokens):
             continue
         text = " ".join([
             str(p.get("name") or ""), str(p.get("retailer_title") or ""), str(p.get("brand") or ""),
