@@ -52,8 +52,8 @@ def merchant_limitation(p: dict) -> str:
     status = p.get("photo_status") or ""
     if status == "held_person_detected":
         return "A product-only image is not available for this item, so Siblingo cannot verify it yet."
-    if status == "held_no_image":
-        return "Lulu does not provide a product image for this item."
+    if not p.get("image_url"):
+        return "Lulu does not provide a usable product-only image for this item."
     return "Lulu does not provide enough exact product information for Siblingo to check this item."
 
 
