@@ -71,6 +71,12 @@ def merchant_limitation(p: dict) -> str:
     status = p.get("photo_status") or ""
     if status == "held_person_detected":
         return "A product-only image is not available for this item, so Siblingo cannot verify it yet."
+    if status == "held_missing_price" or (p.get("variants") and not any(positive_price(v.get("price")) for v in p.get("variants") or [])):
+        return f"{merchant} does not provide an exact positive price for this item, so Siblingo cannot verify it for shopping."
+    if status == "held_unsupported_size_structure":
+        return f"{merchant} does not provide exact size options for this item."
+    if status == "held_malformed_size_values":
+        return f"{merchant} provides size values Siblingo cannot verify for this item."
     if not p.get("image_url"):
         return f"{merchant} does not provide a usable product-only image for this item."
     return f"{merchant} does not provide enough exact product information for Siblingo to check this item."
