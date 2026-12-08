@@ -97,11 +97,12 @@ async def browse(q: str = Query("", max_length=100), occasion: str = "", departm
     if sort not in {"percent", "price", "price_desc", "name"}:
         raise HTTPException(400, "Choose a supported sort order.")
 
+    effective_lane = "Kids" if lane == "Kids / unisex" else lane
     def passes_noncolor(i):
         return ((not qf or qf in " ".join(str(x or "") for x in (i.get("title"), i.get("retailer"), i.get("category"))).casefold())
              and (not wanted_occasions or all(o in (i.get("occasions") or []) for o in wanted_occasions))
              and (not department or department in (i.get("departments") or []))
-             and (not lane or lane in lulu_catalog.department_lanes(i))
+             and (not effective_lane or effective_lane in lulu_catalog.department_lanes(i))
              and (not section_world or section_world == (i.get("section_world") or "Clothing"))
              and (not subcategory or subcategory.casefold() == (i.get("subtype") or "other").casefold())
              and (not category or category == i.get("category"))

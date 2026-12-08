@@ -84,7 +84,7 @@ def partner_departments(p: dict):
     for value in values:
         key = str(value or "").strip().casefold()
         lane = {"baby": "Baby", "layette": "Baby", "boys": "Boys", "boy": "Boys", "girls": "Girls", "girl": "Girls",
-                "teens": "Teens", "teen": "Teens", "kids": "Kids / unisex", "children": "Kids / unisex", "unisex": "Kids / unisex"}.get(key)
+                "teens": "Teens", "teen": "Teens", "kids": "Kids", "children": "Kids", "unisex": "Kids"}.get(key)
         if lane and lane not in out:
             out.append(lane)
     return out
@@ -713,12 +713,12 @@ def department_lanes(p):
     if "teens" in deps:
         lanes.append("Teens")
     if deps & {"kids", "children"}:
-        lanes.append("Kids / unisex")
+        lanes.append("Kids")
     return lanes
 
 
 def section_tree(rows):
-    lanes = ["Baby", "Boys", "Girls", "Teens", "Kids / unisex"]
+    lanes = ["Baby", "Boys", "Girls", "Teens", "Kids"]
     worlds = ["Tops", "Sweaters & layers", "Bottoms", "Dresses & one-pieces", "Sets & outfits", "Pajamas & at-home", "Outerwear & formal layers", "Swim", "Accessories", "Clothing"]
     tree = {lane: {world: {} for world in worlds} for lane in lanes}
     for p in rows:
@@ -771,12 +771,13 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     saved_handles = set(saved.split(",")) if saved else None
     qf = q.casefold()
     wanted_colours = _parse_colour_filters(colors)
+    effective_lane = "Kids" if lane == "Kids / unisex" else lane
     def passes_noncolor(p):
         return ((saved_handles is None or p["handle"] in saved_handles)
             and (not qf or qf in (p["title"] + " " + p["handle"]).casefold())
             and (not occasion or all(o in p["occasions"] for o in occasion.split(",") if o)) and (not department or department in p["departments"])
             and (not store or p["retailer"].casefold() == store.casefold())
-            and (not lane or lane in department_lanes(p))
+            and (not effective_lane or effective_lane in department_lanes(p))
             and (not section_world or section_world == (p.get("section_world") or "Clothing"))
             and (not subcategory or subcategory.casefold() == (p.get("subtype") or "other").casefold())
             and (not category or category == p["category"]) and season_matches(season, p.get("season"))
