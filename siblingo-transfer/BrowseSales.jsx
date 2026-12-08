@@ -176,7 +176,7 @@ export default function BrowseSales() {
       </div>
 
       {showFilters && <section className="mt-5 rounded-3xl border border-line bg-white p-3 sm:p-4 space-y-3" data-testid="browse-sales-filters">
-        <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
+        <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch, department: "" })); setPage(1); }} />
         <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
           {selectRow.map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{values?.map((v) => <option key={v} value={v}>{OCCASIONS[v] || v}</option>)}</select></label>)}
