@@ -5,10 +5,22 @@ import ShareButton from "./ShareButton";
 import { useAuth } from "../context/AuthContext";
 import { useLovedDeals } from "../context/LovedDealsContext";
 
+export function optimizedImage(url, width = 700) {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    if (!u.hostname.endsWith("cdn.shopify.com")) return url;
+    u.searchParams.set("width", String(width));
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 // Per-collection collage built ONLY from this set's own verified product images. When an image
 // isn't verified skin-free it falls back to a neutral, per-product text tile — never a shared hero.
 // Standardized 4:3 stage on every breakpoint; each garment is fitted whole (object-contain), never cropped.
-function Collage({ tiles, name }) {
+export function Collage({ tiles, name }) {
   const t = (tiles && tiles.length ? tiles : [{ name, image: "" }]).slice(0, 4);
   const three = t.length === 3;
   const cols = t.length <= 1 ? "grid-cols-1" : "grid-cols-2";
@@ -18,7 +30,7 @@ function Collage({ tiles, name }) {
       {t.map((tile, i) => (
         <div key={`${tile.id || tile.image || tile.name || "t"}-${i}`} className={`relative overflow-hidden bg-blush flex items-center justify-center min-h-0 ${three && i === 0 ? "row-span-2" : ""}`}>
           {tile.image ? (
-            <img src={tile.image} alt={`${tile.name || name}${tile.color ? ` — ${tile.color}` : ""}`} loading="lazy" className="absolute inset-0 w-full h-full object-contain object-center p-2" />
+            <img src={optimizedImage(tile.image, 700)} alt={`${tile.name || name}${tile.color ? ` — ${tile.color}` : ""}`} loading="lazy" className="absolute inset-0 w-full h-full object-contain object-center p-2" />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center px-2 text-center">
               <Layers size={18} className="text-brand/40 mb-1" />
