@@ -67,6 +67,21 @@ def color_matches(text, color, merchant_families=None, pixels=None):
     haystack = (text or "").casefold()
     return any(re.search(rf"\b{re.escape(word)}\b", haystack) for word in words)
 
+
+def exact_variant_color_match(variant, color):
+    """True/false when the selected exact-size variant carries merchant color evidence; None means fall back to product evidence."""
+    variant_color = str((variant or {}).get("color") or "").strip()
+    if not variant_color or not (color or "").strip():
+        return None
+    try:
+        import color_enrichment
+        families = color_enrichment.merchant_families(variant_color)
+    except Exception:
+        families = []
+    if not families:
+        return None
+    return any(same_color_family(family, color) for family in families)
+
 COLOR_TOKENS = {
     "black", "blue", "brown", "burgundy", "cream", "gold", "gray", "grey", "green",
     "ivory", "navy", "orange", "pink", "plum", "purple", "red", "silver", "tan", "white", "yellow",
@@ -145,7 +160,9 @@ async def lulu_candidates(query, size, exclude_retailer, color="", live_checks=3
         ])
         score = relevance(query, text)
         details = product.get("color_details") or {}
-        if score >= 0.3 and color_matches(text, color, details.get("merchant_families") or [], details.get("pixels") or []):
+        variant_match = exact_variant_color_match(variant, color)
+        color_ok = variant_match if variant_match is not None else color_matches(text, color, details.get("merchant_families") or [], details.get("pixels") or [])
+        if score >= 0.3 and color_ok:
             base_rows.append({"handle": handle, "score": score})
     base_rows.sort(key=lambda r: (-r["score"], r["handle"]))
 
