@@ -3435,6 +3435,7 @@ async def _refresh_collection_alerts():
 
 
 merchants.AFTER_SYNC_HOOK = _refresh_collection_alerts  # scheduled merchant sync → same saved-watch evaluator (in-app only)
+lulu_catalog.AFTER_BULK_REFRESH_HOOK = _refresh_collection_alerts  # direct Shopify inventory/sale changes use the same evaluator
 
 
 async def run_sales_scan_and_evaluate(retailers=None) -> dict:

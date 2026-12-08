@@ -146,6 +146,22 @@ _semaphore = asyncio.Semaphore(5)
 _refreshing = False
 _last_run = None
 _last_errors = 0
+AFTER_BULK_REFRESH_HOOK = None
+
+
+def inventory_signature(result):
+    """Comparable exact-variant price/compare-at/availability facts; no timestamps or object ordering noise."""
+    if not result:
+        return None
+    if result.get("removed"):
+        return ("removed",)
+    rows = []
+    for v in result.get("variants") or []:
+        rows.append((str(v.get("id") or ""), str(v.get("sku") or ""), str(v.get("size") or ""), str(v.get("color") or ""),
+                     str(v.get("price") or ""), str(v.get("compare_at") or ""), bool(v.get("available")), bool(v.get("backorder"))))
+    return tuple(sorted(rows))
+
+
 PRODUCT_QUERY = """query($handle:String!,$after:String) { product(handle:$handle) {
  id handle variants(first:150,after:$after) { nodes { id sku selectedOptions {name value}
  availableForSale currentlyNotInStock price {amount currencyCode} compareAtPrice {amount currencyCode} }
@@ -888,6 +904,7 @@ async def refresh_all():
             LOG.exception("Casual bulk storefront fetch failed; keeping the previous inventory cache")
         checked_at = now().isoformat()
         errors = int(lulu_failed) + int(casual_failed)
+        before = {handle: inventory_signature(result) for handle, result in _cache.items()}
         for handle, record in PUBLIC.items():
             is_casual = merchant_name(record) == "The Casual Place"
             if (is_casual and casual_failed) or (not is_casual and lulu_failed):
@@ -919,10 +936,18 @@ async def refresh_all():
             updates.append(UpdateOne({"_id": handle}, {"$set": doc}, upsert=True))
         for start_index in range(0, len(updates), 500):
             await db.merchant_inventory_cache.bulk_write(updates[start_index:start_index + 500], ordered=False)
+        changed_handles = [handle for handle, result in _cache.items()
+                           if handle in before and before.get(handle) != inventory_signature(result)]
         _last_errors = errors
         _last_run = now().isoformat()
-        LOG.info("Bulk refresh complete: products=%s lulu_storefront=%s casual_storefront=%s failures=%s", len(PUBLIC), len(store), len(casual_store), errors)
-        return {"merchant_failures": int(lulu_failed) + int(casual_failed), "lulu_storefront": len(store), "casual_storefront": len(casual_store), "errors": errors}
+        LOG.info("Bulk refresh complete: products=%s lulu_storefront=%s casual_storefront=%s failures=%s inventory_changes=%s", len(PUBLIC), len(store), len(casual_store), errors, len(changed_handles))
+        if changed_handles and AFTER_BULK_REFRESH_HOOK:
+            try:
+                await AFTER_BULK_REFRESH_HOOK()
+            except Exception:  # noqa: BLE001
+                LOG.exception("post-refresh collection alert evaluation failed")
+        return {"merchant_failures": int(lulu_failed) + int(casual_failed), "lulu_storefront": len(store), "casual_storefront": len(casual_store), "errors": errors,
+                "inventory_changes": len(changed_handles), "changed_handles": changed_handles[:200]}
     finally:
         _refreshing = False
 
