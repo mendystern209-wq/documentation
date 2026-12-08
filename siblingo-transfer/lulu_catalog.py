@@ -761,6 +761,8 @@ async def look_checkout(data: LookQuoteInput, request: Request, response: Respon
     This replaces untracked cart permalinks. The shopper still checks out only with the merchant;
     Siblingo records pseudonymous referral/cart evidence for later commission reconciliation.
     """
+    if not (await tracking_config())["enabled"]:
+        raise HTTPException(409, "Shopping links open after the merchant confirms the referral test.")
     if any(i.expected_price is None for i in data.items):
         raise HTTPException(400, "Check and confirm the selected prices first")
     rid = request.cookies.get("siblingo_lulu_referral", "")
