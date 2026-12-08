@@ -1417,7 +1417,8 @@ def _season_clause(season: str) -> Optional[dict]:
 @api.get("/collections")
 async def list_collections(request: Request, occasion: Optional[str] = None, whom: Optional[str] = None,
                            season: Optional[str] = None, sleepwear_style: Optional[str] = None,
-                           target_audience: Optional[str] = None, child_ids: Optional[str] = None):
+                           target_audience: Optional[str] = None, child_ids: Optional[str] = None,
+                           colors: Optional[str] = None):
     """Approved, COMPLETE, non-test collections only (rules 3, 4, 10, 11). Public (no auth). Occasion is a
     STRICT filter (pajamas never leak into other occasions); Season is a separate optional narrowing filter.
     `sleepwear_style` (nightgown | pajama_set | either) is a strict public style filter on classified sleepwear."""
@@ -1460,6 +1461,9 @@ async def list_collections(request: Request, occasion: Optional[str] = None, who
             continue
         if style in ("nightgown", "pajama_set") and style not in view["sleepwear_styles"]:
             continue  # strict: never relabel or substitute another sleepwear form
+        wanted_colors = [x.strip() for x in (colors or "").split(",") if x.strip()]
+        if not _view_has_selected_colors(view, wanted_colors):
+            continue
         if targets:
             view["family_sizing_ready"] = any(_child_has_sizing(ch) for ch in targets)
         out.append(public_sanitize(view))

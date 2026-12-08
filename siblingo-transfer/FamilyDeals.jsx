@@ -530,17 +530,6 @@ export function AppliedSummary({ criteria, onEdit, testid }) {
 }
 
 
-const COLOR_WORDS = { red: ["red", "burgundy", "maroon", "wine"], orange: ["orange", "coral", "rust"], yellow: ["yellow", "mustard", "gold"], green: ["green", "olive", "sage", "mint", "emerald"], blue: ["blue", "denim", "royal", "sky", "turquoise"], navy: ["navy"], purple: ["purple", "lavender", "lilac", "plum"], pink: ["pink", "rose", "blush"], cream: ["cream", "ivory", "beige", "ecru"], white: ["white"], grey: ["grey", "gray", "charcoal", "silver"], black: ["black"], brown: ["brown", "khaki", "camel", "tan"] };
-function itemColorFamilies(item) {
-  const raw = [item?.color, ...(item?.colors || []), item?.colour_raw].filter(Boolean).join(" ").toLowerCase();
-  return Object.entries(COLOR_WORDS).filter(([, words]) => words.some((w) => raw.includes(w))).map(([family]) => family);
-}
-function collectionHasColors(collection, selected) {
-  if (!selected.length) return true;
-  const present = new Set((collection.items || []).flatMap(itemColorFamilies));
-  return selected.every((c) => present.has(c));
-}
-
 // Featured Collections — fed by the ONE shared filter panel above (no duplicate controls, no second state).
 function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmpty, onData, occasion = "all", season = "all_seasons", sleepwear = "", audience = "all", onEdit, onReset, summary, childIds = [], colors = [] }) {
   const { user } = useAuth();
@@ -550,6 +539,7 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
   const [retry, setRetry] = useState(0);
   const sleepwearActive = occasion && occasion.split(",").includes("pajamas") ? sleepwear : "";
   const childKey = (childIds || []).join(",");
+  const colorsKey = (colors || []).join(",");
   const [fits, setFits] = useState({});
   useEffect(() => {
     setLoaded(false);
@@ -561,13 +551,14 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
       if (sleepwearActive && sleepwearActive !== "either") q.set("sleepwear_style", sleepwearActive);
       if (audience === "boys" || audience === "girls") q.set("target_audience", audience);
       if (childKey) q.set("child_ids", childKey);
+      if (colors.length) q.set("colors", colors.join(","));
     }
     setLoadError(false);
     api.get(`/collections${q.toString() ? `?${q}` : ""}`)
       .then(({ data }) => { setCollections(data || []); onData && onData(data || []); })
       .catch(() => { setCollections([]); setLoadError(true); onData && onData(null); })
       .finally(() => setLoaded(true));
-  }, [browseAll, occasion, season, sleepwearActive, audience, childKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [browseAll, occasion, season, sleepwearActive, audience, childKey, colorsKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!user) { setFits({}); return; }
     setFits({});
@@ -576,7 +567,7 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
     if (browseAll) return true;
     if (audience === "boys" && c.whom === "girls") return false;
     if (audience === "girls" && c.whom === "boys") return false;
-    return collectionHasColors(c, colors);
+    return true;
   });
   const narrowed = !browseAll && ((occasion && occasion !== "all") || (season && season !== "all_seasons") || !!sleepwearActive || audience !== "all" || colors.length > 0);
   const occLabel = occasion && occasion !== "all" ? occasionsLabel(occasionsOf({ occasion })) : "";
