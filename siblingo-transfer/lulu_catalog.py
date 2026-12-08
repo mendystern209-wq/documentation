@@ -271,7 +271,7 @@ def public_product(handle):
     variants = [_display_variant({**v, "available": v["available"] if verified else None}) for v in inventory["variants"]]
     removed = inventory.get("removed", False)
     ready = shopping_ready(p) and not removed and bool(inventory.get("variants"))
-    checkable = availability_checkable(p) and not removed
+    checkable = ready and availability_checkable(p) and not removed
     reason = None if ready else ("Lulu no longer provides this item." if removed else merchant_limitation(p))
     row = {k: p[k] for k in ("handle", "title", "image_url", "chart_url", "chart_scope", "occasions", "departments", "category", "season", "description", "canonical_url")} | {"retailer": MERCHANT_BRAND, "curation_sources": p.get("curation_sources") or {}} | {
         "variants": variants, "checked_at": inventory.get("checked_at"), "stock_verified": verified,

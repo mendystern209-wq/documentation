@@ -363,7 +363,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   const shoppingReady = p.shopping_ready !== false;
-  const availabilityCheckable = p.availability_checkable !== false;
+  const availabilityCheckable = shoppingReady && p.availability_checkable !== false;
   const limitation = p.unavailable_reason || "Lulu does not provide enough exact product information for Siblingo to check this item.";
   async function verify() {
     if (!availabilityCheckable) { setUnavailableOpen(true); setError(""); setNotice(""); return; }
@@ -396,7 +396,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
       <div className="flex gap-1.5 items-center">
         <label className="sr-only" htmlFor={`size-${p.handle}`}>Choose the exact size</label>
         <select id={`size-${p.handle}`} value={selected} disabled={!p.variants.length} onChange={e => { setSelected(e.target.value); setCheckedVariant(""); setError(""); }} className={`${compactField} min-w-0 flex-1 disabled:bg-cream disabled:text-ink-muted`} aria-label={`Size for ${p.title}`}>
-          <option value="">{p.variants.length ? "Size" : "No exact size provided"}</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${v.available === false ? " · Not available" : v.available === null ? " · Check" : ""}`}</option>)}
+          <option value="">{p.variants.length ? "Size" : "No exact size provided"}</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${shoppingReady && v.available === false ? " · Not available" : shoppingReady && v.available === null ? " · Check" : ""}`}</option>)}
         </select>
         {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />Guide</a>}
       </div>
