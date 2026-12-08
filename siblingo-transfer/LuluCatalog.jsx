@@ -570,6 +570,12 @@ export default function LuluCatalog() {
     const patch = {};
     for (const key of keys) { const value = searchParams.get(key); if (value !== null) patch[key] = value; }
     if (Object.keys(patch).length) {
+      if (searchParams.get("section_world") !== null || searchParams.get("subcategory") !== null || searchParams.get("lane") !== null) {
+        // Section shortcuts open a clean garment section instead of inheriting a conflicting text/category/department filter.
+        patch.q = searchParams.get("q") ?? "";
+        patch.category = searchParams.get("category") ?? "";
+        patch.department = searchParams.get("department") ?? "";
+      }
       setFilters(f => ({ ...f, ...patch }));
       setPage(1);
     }
