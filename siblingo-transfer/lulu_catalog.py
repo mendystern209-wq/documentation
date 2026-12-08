@@ -37,17 +37,37 @@ ENDPOINT = LULU_ENDPOINT  # backwards-compatible name for the original Lulu inte
 SEED = json.loads((Path(__file__).parent / "data/lulu_winter_reviewed.json").read_text())
 SEED_PRODUCTS = {p["handle"]: p for p in SEED["products"]}  # human-reviewed winter export (kept verbatim)
 PRODUCT_ONLY_STATUSES = {"reviewed_product_only", "screened_product_only"}
+
+
+def money_cents(value):
+    d = Decimal(str(value))
+    if not d.is_finite() or d < 0 or d.as_tuple().exponent < -2:
+        raise ValueError("Use a nonnegative amount with at most two decimal places")
+    return int(d * 100)
+
+
+def positive_price(value) -> bool:
+    """A garment is purchasable only with a real positive merchant price; zero is missing evidence, never free clothing."""
+    try:
+        return money_cents(value) > 0
+    except (ValueError, ArithmeticError):
+        return False
+
+
 PRODUCTS = dict(SEED_PRODUCTS)  # seed + broad trusted-Heimish ingestion (lulu_ingest), mutated in place by reload_catalog()
 PUBLIC = dict(PRODUCTS)  # every browsable garment record, including incomplete entries shown as unavailable
-SHOPPABLE = {h: p for h, p in PRODUCTS.items() if p["photo_status"] in PRODUCT_ONLY_STATUSES and p.get("image_url") and p.get("variants")}
 
 
 def shopping_ready(p: dict) -> bool:
-    return p.get("photo_status") in PRODUCT_ONLY_STATUSES and bool(p.get("image_url")) and bool(p.get("variants"))
+    return (p.get("photo_status") in PRODUCT_ONLY_STATUSES and bool(p.get("image_url"))
+            and any(positive_price(v.get("price")) for v in p.get("variants") or []))
 
 
 def availability_checkable(p: dict) -> bool:
-    return bool(p.get("shopify_product_id") and p.get("variants"))
+    return bool(p.get("shopify_product_id") and any(positive_price(v.get("price")) for v in p.get("variants") or []))
+
+
+SHOPPABLE = {h: p for h, p in PRODUCTS.items() if shopping_ready(p)}
 
 
 def merchant_name(p: dict) -> str:
@@ -147,21 +167,6 @@ def parse_time(value):
 def fresh(value):
     d = parse_time(value)
     return bool(d and timedelta(0) <= now() - d <= FRESH_FOR)
-
-
-def money_cents(value):
-    d = Decimal(str(value))
-    if not d.is_finite() or d < 0 or d.as_tuple().exponent < -2:
-        raise ValueError("Use a nonnegative amount with at most two decimal places")
-    return int(d * 100)
-
-
-def positive_price(value) -> bool:
-    """A garment is purchasable only with a real positive merchant price; zero is missing evidence, never free clothing."""
-    try:
-        return money_cents(value) > 0
-    except (ValueError, ArithmeticError):
-        return False
 
 
 def commission_cents(net_cents):
