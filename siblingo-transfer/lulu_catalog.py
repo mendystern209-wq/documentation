@@ -167,7 +167,7 @@ PRODUCT_QUERY = """query($handle:String!,$after:String) { product(handle:$handle
  availableForSale currentlyNotInStock price {amount currencyCode} compareAtPrice {amount currencyCode} }
  pageInfo {hasNextPage endCursor} } } }"""
 CART_MUTATION = """mutation($input:CartInput!) { cartCreate(input:$input) {
- cart { id checkoutUrl attributes {key value} lines(first:10) {nodes {quantity merchandise {... on ProductVariant {id price {amount currencyCode}}}}} }
+ cart { id checkoutUrl attributes {key value} lines(first:50) {nodes {quantity merchandise {... on ProductVariant {id price {amount currencyCode}}}}} }
  userErrors {field message code} warnings {code message} } }"""
 
 
@@ -685,39 +685,99 @@ async def look_quote(data: LookQuoteInput):
             "total_cents": sum(i["price_cents"] for i in items) if all(i["price_cents"] is not None for i in items) else None}
 
 
-async def create_referral_cart(data, referral_id, test=False):
-    if data.handle not in SHOPPABLE:
-        raise HTTPException(422, merchant_limitation(PUBLIC.get(data.handle, {})))
-    live = await refresh_one(data.handle, force=True)
-    variant = next((v for v in live["variants"] if v["id"] == data.variant_id), None)
-    if not variant or not variant["available"] or not positive_price(variant.get("price")):
-        raise HTTPException(409, "That exact size is no longer available. Please select another size.")
-    if data.expected_price is not None:
-        try:
-            same_price = money_cents(data.expected_price) == money_cents(variant["price"])
-        except (ValueError, ArithmeticError):
-            raise HTTPException(400, "Invalid expected price")
-        if not same_price:
-            raise HTTPException(409, "The price changed. Check the selected size again before continuing.")
+async def create_referral_cart_group(items, referral_id, test=False):
+    """Create one attributed merchant cart for exact verified variants.
+
+    Shopify cart permalinks cannot carry Siblingo attribution. Cart API attributes are therefore
+    required for order reconciliation. Items must all belong to one merchant; cross-store carts stay separate.
+    """
+    handles = list(dict.fromkeys(i.handle for i in items))
+    refreshed = dict(zip(handles, await asyncio.gather(*(refresh_one(h, force=True) for h in handles), return_exceptions=True)))
+    verified = []
+    merchants = set()
+    for data in items:
+        if data.handle not in SHOPPABLE:
+            raise HTTPException(422, merchant_limitation(PUBLIC.get(data.handle, {})))
+        live = refreshed.get(data.handle)
+        variant = next((v for v in live.get("variants", []) if v["id"] == data.variant_id), None) if isinstance(live, dict) else None
+        if not variant or not variant["available"] or not positive_price(variant.get("price")):
+            raise HTTPException(409, "That exact size is no longer available. Please select another size.")
+        if data.expected_price is not None:
+            try:
+                same_price = money_cents(data.expected_price) == money_cents(variant["price"])
+            except (ValueError, ArithmeticError):
+                raise HTTPException(400, "Invalid expected price")
+            if not same_price:
+                raise HTTPException(409, "The price changed. Check the selected size again before continuing.")
+        product_record = PUBLIC[data.handle]
+        merchants.add(merchant_name(product_record))
+        verified.append((data, variant, product_record))
+    if len(merchants) != 1:
+        raise HTTPException(400, "Items from different stores must checkout in separate carts")
+    product_record = verified[0][2]
+    quantities = {}
+    for data, variant, _ in verified:
+        quantities[variant["id"]] = quantities.get(variant["id"], 0) + 1
     attributes = [{"key": "Siblingo referral", "value": referral_id}, {"key": "Siblingo source", "value": "siblingo.co"}]
     if test:
         attributes.append({"key": "Siblingo test", "value": "yes - not a sale"})
-    product_record = PUBLIC[data.handle]
-    result = (await graphql(CART_MUTATION, {"input": {"lines": [{"merchandiseId": variant["id"], "quantity": 1}], "attributes": attributes}}, endpoint=merchant_endpoint(product_record)))["cartCreate"]
+    lines_input = [{"merchandiseId": vid, "quantity": qty} for vid, qty in quantities.items()]
+    result = (await graphql(CART_MUTATION, {"input": {"lines": lines_input, "attributes": attributes}}, endpoint=merchant_endpoint(product_record)))["cartCreate"]
     cart = result.get("cart")
     if result.get("userErrors") or result.get("warnings") or not cart:
         raise HTTPException(409, f"{merchant_name(product_record)} could not confirm this cart. Please recheck your selection.")
     attrs = {a["key"]: a["value"] for a in cart["attributes"]}
     lines = cart["lines"]["nodes"]
     checkout = urlparse(cart["checkoutUrl"])
-    if attrs.get("Siblingo referral") != referral_id or len(lines) != 1 or lines[0]["merchandise"]["id"] != variant["id"] or lines[0]["quantity"] != 1:
+    returned_quantities = {}
+    returned_prices = {}
+    for line in lines:
+        vid = line["merchandise"]["id"]
+        returned_quantities[vid] = returned_quantities.get(vid, 0) + int(line.get("quantity") or 0)
+        price = line["merchandise"].get("price", {})
+        if price.get("currencyCode") != "USD" or price.get("amount") is None:
+            raise HTTPException(409, "The cart price changed. Check the selected size again before continuing.")
+        returned_prices[vid] = price["amount"]
+    expected_prices = {variant["id"]: variant["price"] for _, variant, _ in verified}
+    if attrs.get("Siblingo referral") != referral_id or returned_quantities != quantities:
         raise HTTPException(503, "Cart verification failed")
-    cart_price = lines[0]["merchandise"].get("price", {})
-    if cart_price.get("currencyCode") != "USD" or cart_price.get("amount") is None or money_cents(cart_price["amount"]) != money_cents(variant["price"]):
-        raise HTTPException(409, "The cart price changed. Check the selected size again before continuing.")
+    for vid, expected in expected_prices.items():
+        if money_cents(returned_prices.get(vid, "0")) != money_cents(expected):
+            raise HTTPException(409, "The cart price changed. Check the selected size again before continuing.")
     if checkout.scheme != "https" or checkout.hostname not in merchant_hosts(product_record):
         raise HTTPException(503, "Checkout destination needs review")
-    return cart, variant
+    return cart, verified
+
+
+async def create_referral_cart(data, referral_id, test=False):
+    cart, verified = await create_referral_cart_group([data], referral_id, test=test)
+    return cart, verified[0][1]
+
+
+@router.post("/look/checkout")
+async def look_checkout(data: LookQuoteInput, request: Request, response: Response):
+    """Create one attributed Shopify cart for same-merchant family-cart items.
+
+    This replaces untracked cart permalinks. The shopper still checks out only with the merchant;
+    Siblingo records pseudonymous referral/cart evidence for later commission reconciliation.
+    """
+    if any(i.expected_price is None for i in data.items):
+        raise HTTPException(400, "Check and confirm the selected prices first")
+    rid = request.cookies.get("siblingo_lulu_referral", "")
+    previous = await db.lulu_referrals.find_one({"_id": rid}) if re.fullmatch(r"[a-f0-9]{32}", rid) else None
+    created = parse_time(previous.get("created_at")) if previous else None
+    if not created or not timedelta(0) <= now() - created <= timedelta(days=REFERRAL_DAYS):
+        rid, created = secrets.token_hex(16), now()
+    cart, verified = await create_referral_cart_group(data.items, rid)
+    merchant = merchant_name(verified[0][2])
+    item_rows = [{"handle": i.handle, "variant_id": v["id"], "size": v.get("size"), "price": v.get("price")} for i, v, _ in verified]
+    await db.lulu_referrals.update_one({"_id": rid}, {"$setOnInsert": {"created_at": created.isoformat(), "test": False},
+        "$set": {"last_cart_at": now().isoformat(), "merchant": merchant, "kind": "family_multi_item_cart",
+                 "items": item_rows, "item_count": len(item_rows), "cart_hash": hashlib.sha256(cart["id"].encode()).hexdigest()}}, upsert=True)
+    response.set_cookie("siblingo_lulu_referral", rid, max_age=max(1, int((created + timedelta(days=30) - now()).total_seconds())),
+                        httponly=True, secure=True, samesite="lax", path="/api/lulu")
+    response.headers["Cache-Control"] = "no-store"
+    return {"checkout_url": cart["checkoutUrl"], "referral_id": rid, "merchant": merchant, "item_count": len(item_rows), "currency": "USD"}
 
 
 @router.post("/checkout")

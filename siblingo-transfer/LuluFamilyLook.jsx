@@ -17,6 +17,7 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
   const [quote,setQuote] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [checkoutBusy,setCheckoutBusy] = useState("");
   const [retry,setRetry] = useState(0);
   const [clock,setClock] = useState(Date.now());
   const items = rows.flatMap(r => r.items);
@@ -59,6 +60,20 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       return { ...cart, url: lines ? `${cart.host}/cart/${lines}` : "" };
     }).filter((cart) => cart.url);
   })();
+  async function openStoreCart(cart) {
+    const cartItems = items.filter((item) => (item.retailer || "Lulu Kids Clothing") === cart.retailer);
+    if (!cartItems.length) return;
+    setCheckoutBusy(cart.retailer); setError("");
+    const win = window.open("", "_blank");
+    try {
+      const { data } = await api.post("/lulu/look/checkout", { items: cartItems.map(i => ({ handle: i.handle, variant_id: i.variant_id, expected_price: (i.price_cents / 100).toFixed(2) })) });
+      if (win) { win.opener = null; win.location.href = data.checkout_url; }
+      else window.location.assign(data.checkout_url);
+    } catch (e) {
+      if (win) win.close();
+      setError(e.response?.data?.detail || `Could not open the ${cart.retailer} cart. Recheck the selected items and try again.`);
+    } finally { setCheckoutBusy(""); }
+  }
   const remove = (row,index) => setRows(rows.map(r=>r.id===row?{...r,items:r.items.filter((_,i)=>i!==index)}:r));
   return <section aria-label="Family outfit builder" className="border border-line rounded-3xl bg-white p-5 md:p-7 mb-7 space-y-5">
     <div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-heading text-2xl font-bold text-ink">Your family cart</h2><p className="text-sm text-ink-soft mt-2">Choose an exact size on a clothing card, then add it to a child. Review the total, recheck exact stock, and continue to the store cart from here. Saved on this device only; names and family notes stay in your browser.</p></div><button className="underline min-h-11" onClick={()=>{const id=`child-${Date.now()}`;setRows([...rows,{id,label:`Child ${rows.length+1}`,items:[]}]);setTarget(id);}} disabled={rows.length>=12}>Add a child</button></div>
@@ -81,7 +96,7 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       {changed&&<button className="underline min-h-11" onClick={()=>setRows(rows.map(r=>({...r,items:r.items.map(i=>({...i,price_cents:find(i)?.price_cents ?? i.price_cents}))})))}>Accept the displayed updated prices</button>}
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button disabled={!items.length || busy} className="underline min-h-11 disabled:opacity-40" onClick={()=>setRetry(n=>n+1)}>Recheck all selected items</button>
-        {items.length>0 && (ready && storeCarts.length ? <span className="flex flex-wrap items-center gap-2" data-testid="family-cart-store-checkouts">{storeCarts.map((cart) => <a key={cart.retailer} href={cart.url} target="_blank" rel="noreferrer" data-testid={`family-cart-store-checkout-${cart.retailer}`} className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft">Open {cart.retailer} cart · {cart.count} item{cart.count === 1 ? "" : "s"}</a>)}</span> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
+        {items.length>0 && (ready && storeCarts.length ? <span className="flex flex-wrap items-center gap-2" data-testid="family-cart-store-checkouts">{storeCarts.map((cart) => <button key={cart.retailer} type="button" disabled={Boolean(checkoutBusy)} onClick={() => openStoreCart(cart)} data-testid={`family-cart-store-checkout-${cart.retailer}`} className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft disabled:opacity-50">{checkoutBusy === cart.retailer ? "Opening…" : `Open ${cart.retailer} cart · ${cart.count} item${cart.count === 1 ? "" : "s"}`}</button>)}</span> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
       </div>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </div>
