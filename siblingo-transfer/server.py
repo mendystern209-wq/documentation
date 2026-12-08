@@ -1452,7 +1452,7 @@ class MatchInput(BaseModel):
     complete_the_look: bool = False   # independent optional enhancement (finishing pieces)
     finishing_pieces: List[str] = []  # subset of ALL_FINISHING (socks|hair|jewelry|hats|outerwear)
     budget_type: str = "family"  # per_child, family
-    budget_amount: Optional[float] = None
+    budget_amount: Optional[float] = Field(default=None, gt=0)
 
 
 # Accessory (finishing-piece) categories — NOT part of the mandatory core outfit.
@@ -1636,10 +1636,13 @@ async def match_build(data: MatchInput, user: dict = Depends(get_current_user)):
 @api.post("/match/build-guest")
 async def match_build_guest(data: MatchInput):
     """Guest browsing: children come with the request (age group / sizes typed temporarily) and are never stored."""
-    kids = [c for c in (data.guest_children or []) if isinstance(c, dict) and c.get("id") and c.get("type")]
-    if not kids:
+    raw_kids = [c for c in (data.guest_children or []) if isinstance(c, dict) and c.get("id") and c.get("type")]
+    if not raw_kids:
         raise HTTPException(400, "Add at least one child (age group) to browse")
-    return await _match_core([{"id": str(c["id"])[:40], "nickname": str(c.get("nickname") or c.get("type") or "Child")[:30], "type": c["type"], "brand_sizes": c.get("brand_sizes") or [], "fit_preference": c.get("fit_preference") or "regular", "guest": True} for c in kids[:8]], data, None)
+    if len(raw_kids) > 8:
+        raise HTTPException(400, "Choose up to 8 children so every match can be checked exactly.")
+    kids = raw_kids
+    return await _match_core([{"id": str(c["id"])[:40], "nickname": str(c.get("nickname") or c.get("type") or "Child")[:30], "type": c["type"], "brand_sizes": c.get("brand_sizes") or [], "fit_preference": c.get("fit_preference") or "regular", "guest": True} for c in kids], data, None)
 
 
 async def _match_core(children: list, data: MatchInput, user: Optional[dict]):
