@@ -22,6 +22,7 @@ export const OCCASIONS = [
   { v: "family_photos", label: "Family Photos" },
   { v: "pajamas", label: "Pajamas" },
 ];
+export const PUBLIC_OCCASIONS = OCCASIONS.filter((o) => o.v !== "family_photos");
 export const SEASONS = [
   { v: "all_seasons", label: "All Seasons" },
   { v: "spring", label: "Spring" },
@@ -349,7 +350,7 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
     { id: "occasion", label: "Occasion", value: occLabel, testid: "filter-occasion", body: (
       <div>
         <div className="space-y-1" role="group" aria-label="Occasion — choose one or more">
-          {OCCASIONS.map((o) => <Opt key={o.v} role="checkbox" active={occList.includes(o.v)} onClick={() => toggleOccasion(o.v)} testid={`occasion-${o.v}`} sub={o.v === "pajamas" ? "Pajamas is its own occasion and is never combined." : undefined}>{o.label}</Opt>)}
+          {PUBLIC_OCCASIONS.map((o) => <Opt key={o.v} role="checkbox" active={occList.includes(o.v)} onClick={() => toggleOccasion(o.v)} testid={`occasion-${o.v}`} sub={o.v === "pajamas" ? "Pajamas is its own occasion and is never combined." : undefined}>{o.label}</Opt>)}
         </div>
         <p className="text-xs text-ink-muted mt-2 px-1" data-testid="occasion-rule-note">{occList.length > 1 ? `Showing sets labelled appropriate for every one of: ${occasionsLabel(occList)}.` : "Pick several occasions to see only sets labelled appropriate for all of them."}</p>
       </div>) },
