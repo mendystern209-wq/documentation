@@ -42,6 +42,7 @@ import { Logo } from "./components/Logo";
 import { DealLinkProvider } from "./context/DealLinkContext";
 import { LovedDealsProvider } from "./context/LovedDealsContext";
 import { HIDE_SALES } from "./lib/siteConfig";
+import api from "./lib/apiClient";
 
 function BrandLoader() {
   return (
@@ -82,6 +83,14 @@ function ScrollToTop() {
   return null;
 }
 
+function PartnerSessionClaim() {
+  const { user } = useAuth();
+  useEffect(() => {
+    if (user) api.post("/partner-session/claim").catch(() => {});
+  }, [user]);
+  return null;
+}
+
 function App() {
   return (
     <div className="App">
@@ -92,6 +101,7 @@ function App() {
           <LovedDealsProvider>
             <Toaster position="top-center" richColors />
             <ScrollToTop />
+            <PartnerSessionClaim />
             <Routes>
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />

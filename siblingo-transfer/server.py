@@ -2136,7 +2136,7 @@ async def partner_click(product_id: str, request: Request, size: Optional[str] =
     click_id = f"pc{uuid.uuid4().hex[:24]}"
     session_id = request.cookies.get("siblingo_partner_session") or ""
     if not re.fullmatch(r"ps[A-Za-z0-9]{16,40}", session_id):
-        session_id = f"ps{secrets.token_urlsafe(18).replace('-', '').replace('_', '')[:24]}"
+        session_id = f"ps{secrets.token_hex(12)}"
     final_target = _impact_click_target(target, click_id, surface, product_id)
     await db.affiliate_clicks.insert_one({
         "id": click_id, "attribution_kind": "impact_partner_click", "product_id": product_id,
@@ -2150,6 +2150,20 @@ async def partner_click(product_id: str, request: Request, size: Optional[str] =
     redirect = RedirectResponse(url=final_target, status_code=302)
     redirect.set_cookie("siblingo_partner_session", session_id, max_age=30 * 24 * 3600, httponly=True, secure=True, samesite="lax")
     return redirect
+
+
+@api.post("/partner-session/claim")
+async def claim_partner_session(request: Request, user: dict = Depends(get_current_user)):
+    """Attach the browser's pseudonymous partner-click session to the now-signed-in account. This stays internal;
+    merchants still receive only the non-PII click id in subId1."""
+    session_id = request.cookies.get("siblingo_partner_session") or ""
+    if not re.fullmatch(r"ps[A-Za-z0-9]{16,40}", session_id):
+        return {"ok": True, "claimed": 0}
+    result = await db.affiliate_clicks.update_many(
+        {"attribution_kind": "impact_partner_click", "partner_session_id": session_id, "user_id": ""},
+        {"$set": {"user_id": str(user["_id"]), "signed_in": True, "claimed_at": now_iso()}},
+    )
+    return {"ok": True, "claimed": result.modified_count}
 
 
 class DealViewInput(BaseModel):
