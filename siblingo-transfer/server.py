@@ -2134,17 +2134,22 @@ async def partner_click(product_id: str, request: Request, size: Optional[str] =
     if not target:
         raise HTTPException(404, "Exact partner tracking link unavailable")
     click_id = f"pc{uuid.uuid4().hex[:24]}"
+    session_id = request.cookies.get("siblingo_partner_session") or ""
+    if not re.fullmatch(r"ps[A-Za-z0-9]{16,40}", session_id):
+        session_id = f"ps{secrets.token_urlsafe(18).replace('-', '').replace('_', '')[:24]}"
     final_target = _impact_click_target(target, click_id, surface, product_id)
     await db.affiliate_clicks.insert_one({
         "id": click_id, "attribution_kind": "impact_partner_click", "product_id": product_id,
         "retailer": product.get("retailer") or product.get("merchant") or "PatPat", "affiliate_network": "Impact",
         "size": (selected or {}).get("size") or size or "", "sku": (selected or {}).get("sku") or product.get("sku") or "",
-        "surface": _subid_value(surface, "catalog", 40), "collection_id": collection_id or "",
+        "surface": _subid_value(surface, "catalog", 40), "collection_id": collection_id or "", "partner_session_id": session_id,
         "user_id": str(user["_id"]) if user else "", "signed_in": bool(user),
         "target_url": final_target, "canonical_url": product.get("canonical_url") or product.get("source_url") or "",
         "clicked_at": now_iso(), "created_at": now_iso(),
     })
-    return RedirectResponse(url=final_target, status_code=302)
+    redirect = RedirectResponse(url=final_target, status_code=302)
+    redirect.set_cookie("siblingo_partner_session", session_id, max_age=30 * 24 * 3600, httponly=True, secure=True, samesite="lax")
+    return redirect
 
 
 class DealViewInput(BaseModel):
@@ -4982,12 +4987,86 @@ async def reconcile_impact_actions(start: str, end: str, admin: dict = Depends(r
         }
         if click:
             doc.update({"click_id": click["id"], "product_id": click.get("product_id"), "sku": click.get("sku"), "size": click.get("size"),
-                        "surface": click.get("surface"), "collection_id": click.get("collection_id"), "user_id": click.get("user_id") or ""})
+                        "surface": click.get("surface"), "collection_id": click.get("collection_id"), "partner_session_id": click.get("partner_session_id") or "",
+                        "user_id": click.get("user_id") or ""})
         await db.affiliate_network_actions.update_one({"network": "Impact", "action_id": action_id}, {"$set": doc}, upsert=True)
     return {"ok": True, "start": start, "end": end, "actions": len(action_ids), "matched_clicks": matched,
             "missing_click_rows": missing_click, "missing_subid_rows": missing_subid, "sale_amount_total": round(sale_total, 2),
             "payout_pending": round(payout_pending, 2), "payout_approved": round(payout_approved, 2), "payout_reversed": round(payout_reversed, 2),
             "reconciled_at": now}
+
+
+async def _purchase_feedback_items(action: dict) -> list:
+    clicks = []
+    session_id = action.get("partner_session_id") or ""
+    if session_id:
+        clicks = await db.affiliate_clicks.find({"attribution_kind": "impact_partner_click", "partner_session_id": session_id}).sort("clicked_at", 1).to_list(20)
+    if not clicks and action.get("click_id"):
+        click = await db.affiliate_clicks.find_one({"id": action["click_id"]})
+        clicks = [click] if click else []
+    rows = []
+    seen = set()
+    for click in clicks:
+        key = (click.get("product_id"), click.get("size"))
+        if key in seen:
+            continue
+        seen.add(key)
+        product = await db.products.find_one({"id": click.get("product_id")}, {"_id": 0, "name": 1, "retailer_title": 1})
+        title = (product or {}).get("name") or (product or {}).get("retailer_title") or "Partner item"
+        size = click.get("size") or "exact size chosen at the store"
+        rows.append(f"- {title} — {size}")
+        if len(rows) >= 4:
+            break
+    return rows or ["- Partner item — exact size chosen at the store"]
+
+
+@api.post("/admin/impact/send-feedback")
+async def send_impact_purchase_feedback(limit: int = 20, admin: dict = Depends(require_admin)):
+    """Send one deduplicated transactional sizing-feedback request for matched Impact purchases. This is deliberately
+    reply-based v0: no child data is included, and replies stay inside Siblingo's own inbox."""
+    limit = max(1, min(int(limit or 20), 100))
+    query = {"network": "Impact", "click_matched": True, "user_id": {"$ne": ""}, "status": {"$in": ["PENDING", "APPROVED"]},
+             "$or": [{"feedback_sent_at": {"$exists": False}}, {"feedback_sent_at": None}]}
+    actions = await db.affiliate_network_actions.find(query).sort("action_date", 1).to_list(limit)
+    sent = duplicates = skipped = failed = 0
+    details = []
+    for action in actions:
+        uid = action.get("user_id") or ""
+        user = None
+        try:
+            user = await db.users.find_one({"_id": ObjectId(uid)})
+        except Exception:
+            user = None
+        if not user or not user.get("email"):
+            skipped += 1
+            details.append({"action_id": action.get("action_id"), "status": "missing_user_email"})
+            continue
+        items = "\n".join(await _purchase_feedback_items(action))
+        text = ("Hi,\n\n"
+                "Thank you for shopping through Siblingo. We would love to know how the sizing worked out.\n\n"
+                "Could you reply with one line for each item?\n"
+                f"{items}\n\n"
+                "Please include: too small / true to size / too large, and whether the quality was better than expected, as expected, or disappointing. "
+                "You can reply directly to this email.\n\n"
+                "Your answer helps Siblingo make size guidance more accurate. We never send children's measurements or private customer details to retailers.\n\n"
+                "Thank you,\nSiblingo")
+        rec = await email_service.send("purchase_feedback", user["email"], "How did the sizing work out?", text=text,
+                                       dedupe_key=f"impact-feedback-{action.get('action_id')}",
+                                       meta={"network": "Impact", "action_id": action.get("action_id"), "click_id": action.get("click_id")})
+        status = rec.get("status")
+        await db.affiliate_network_actions.update_one({"network": "Impact", "action_id": action.get("action_id")},
+                                                      {"$set": {"feedback_email_status": status, "feedback_email_attempted_at": now_iso(),
+                                                                **({"feedback_sent_at": now_iso()} if status in {"accepted", "duplicate"} else {})}})
+        if status == "accepted":
+            sent += 1
+        elif status == "duplicate":
+            duplicates += 1
+        elif status in {"disabled", "not_configured", "deferred"}:
+            skipped += 1
+        else:
+            failed += 1
+        details.append({"action_id": action.get("action_id"), "status": status})
+    return {"ok": True, "eligible": len(actions), "sent": sent, "duplicates": duplicates, "skipped": skipped, "failed": failed, "details": details}
 
 
 @api.get("/admin/affiliate/earnings")
