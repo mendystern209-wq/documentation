@@ -23,7 +23,7 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 
 from db import db, client
-from auth import (auth_router, seed_admin, get_current_user, require_admin, require_admin_flexible,
+from auth import (auth_router, seed_admin, get_current_user, get_optional_user, require_admin, require_admin_flexible,
                   require_affiliate, has_premium_access, plan_status, trial_days_remaining, TRIAL_DAYS,
                   _parse_iso as _parse_dt, _decode_access_token)
 import ai as ai_mod
@@ -2084,6 +2084,67 @@ async def track_click(data: ClickInput, user: dict = Depends(get_current_user)):
         "retailer": data.retailer, "clicked_at": now_iso(),
     })
     return {"ok": True}
+
+
+def _subid_value(value: str, fallback: str, limit: int = 80) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.:-]+", "-", str(value or "").strip()).strip("-")[:limit]
+    return cleaned or fallback
+
+
+def _impact_click_target(base_url: str, click_id: str, surface: str, product_id: str) -> str:
+    """Attach non-PII Impact Sub IDs to the exact partner tracking URL. subId1 is only a Siblingo click/referral id;
+    internal database rows are required to connect it back to a signed-in shopper. No customer or child data is sent."""
+    parts = urlparse(base_url)
+    host = (parts.netloc or "").lower()
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if not parts.path.startswith("/c/") or not any(k.lower() == "intsrc" for k, _ in query):
+        raise HTTPException(400, "Stored partner URL is not a valid Impact tracking link")
+    if not (host.endswith("sjv.io") or host.endswith("impact.com") or host.endswith("evyy.net") or host.endswith("pxf.io") or host.endswith("ojrq.net")):
+        raise HTTPException(400, "Stored partner URL is not on a recognized Impact tracking domain")
+    blocked = {"subid1", "subid2", "subid3", "sharedid"}
+    query = [(k, v) for k, v in query if k.lower() not in blocked]
+    query.extend([
+        ("subId1", click_id),
+        ("subId2", _subid_value(surface, "catalog", 40)),
+        ("subId3", _subid_value(product_id, "partner-product", 80)),
+    ])
+    return urlunparse(parts._replace(query=urlencode(query)))
+
+
+@api.get("/partner-click/{product_id}")
+async def partner_click(product_id: str, request: Request, size: Optional[str] = None, surface: str = "catalog", collection_id: Optional[str] = None,
+                        user: Optional[dict] = Depends(get_optional_user)):
+    """First-party outbound click for exact Impact partner products. It creates a pseudonymous referral id, stores the
+    internal attribution facts Siblingo is allowed to keep, then redirects with only non-PII Impact Sub IDs."""
+    product = await db.products.find_one({"id": product_id, "approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True}})
+    if not product or product.get("affiliate_network") != "Impact":
+        raise HTTPException(404, "Partner product not found")
+    variants = product.get("variants") or []
+    wanted = str(size or "").strip().casefold()
+    selected = None
+    if wanted:
+        selected = next((v for v in variants if str(v.get("size") or "").strip().casefold() == wanted), None)
+        if not selected:
+            raise HTTPException(404, "Exact partner size not found")
+    elif len(variants) == 1:
+        selected = variants[0]
+    else:
+        selected = next((v for v in variants if v.get("sku") == product.get("sku")), None) or next((v for v in variants if v.get("availability") == "in_stock"), None)
+    target = (selected or {}).get("affiliate_url") or product.get("affiliate_url")
+    if not target:
+        raise HTTPException(404, "Exact partner tracking link unavailable")
+    click_id = f"pc{uuid.uuid4().hex[:24]}"
+    final_target = _impact_click_target(target, click_id, surface, product_id)
+    await db.affiliate_clicks.insert_one({
+        "id": click_id, "attribution_kind": "impact_partner_click", "product_id": product_id,
+        "retailer": product.get("retailer") or product.get("merchant") or "PatPat", "affiliate_network": "Impact",
+        "size": (selected or {}).get("size") or size or "", "sku": (selected or {}).get("sku") or product.get("sku") or "",
+        "surface": _subid_value(surface, "catalog", 40), "collection_id": collection_id or "",
+        "user_id": str(user["_id"]) if user else "", "signed_in": bool(user),
+        "target_url": final_target, "canonical_url": product.get("canonical_url") or product.get("source_url") or "",
+        "clicked_at": now_iso(), "created_at": now_iso(),
+    })
+    return RedirectResponse(url=final_target, status_code=302)
 
 
 class DealViewInput(BaseModel):
@@ -4840,6 +4901,93 @@ async def affiliate_redirect(sid: str, request: Request):
     })
     await db.sales.update_one({"id": sid}, {"$inc": {"clicks": 1}})
     return RedirectResponse(url=target, status_code=302)
+
+
+def _impact_reporting_credentials() -> tuple:
+    raw = (os.environ.get("IMPACT_PATPAT_REPORTING_BASIC") or "").strip()
+    if ":" not in raw:
+        raise HTTPException(503, "Impact reporting credential is not configured")
+    sid, token = raw.split(":", 1)
+    if not sid.strip() or not token.strip():
+        raise HTTPException(503, "Impact reporting credential is incomplete")
+    return sid.strip(), token.strip()
+
+
+def _impact_report_date(value: str, name: str) -> str:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        raise HTTPException(422, f"{name} must use YYYY-MM-DD")
+
+
+def _decimal_or_zero(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+@api.post("/admin/impact/reconcile")
+async def reconcile_impact_actions(start: str, end: str, admin: dict = Depends(require_admin)):
+    """Admin-only Impact/PatPat action reconciliation. The API credential stays in server env; only non-secret action
+    facts are stored. subId1 is the pseudonymous first-party click id created by /partner-click and is joined internally."""
+    start = _impact_report_date(start, "start")
+    end = _impact_report_date(end, "end")
+    if start > end:
+        raise HTTPException(422, "start must be on or before end")
+    if (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days > 45:
+        raise HTTPException(422, "Impact reporting ranges cannot exceed 45 days")
+    sid, token = _impact_reporting_credentials()
+    url = f"https://api.impact.com/Mediapartners/{sid}/Reports/mp_action_listing_fast"
+    async with httpx.AsyncClient(timeout=45) as client_http:
+        resp = await client_http.get(url, params={"START_DATE": start, "END_DATE": end}, auth=(sid, token), headers={"Accept": "application/json"})
+    if resp.status_code >= 400:
+        raise HTTPException(502, f"Impact report request failed with status {resp.status_code}")
+    records = (resp.json() or {}).get("Records") or []
+    now = now_iso()
+    matched = missing_click = missing_subid = 0
+    payout_pending = payout_approved = payout_reversed = sale_total = 0.0
+    action_ids = []
+    for rec in records:
+        action_id = str(rec.get("action_id") or "").strip()
+        if not action_id:
+            continue
+        action_ids.append(action_id)
+        click_id = str(rec.get("Subid1") or "").strip()
+        click = await db.affiliate_clicks.find_one({"id": click_id, "attribution_kind": "impact_partner_click"}) if click_id else None
+        if click:
+            matched += 1
+        elif click_id:
+            missing_click += 1
+        else:
+            missing_subid += 1
+        status = str(rec.get("Status") or "").upper()
+        payout = _decimal_or_zero(rec.get("Payout"))
+        sale_amount = _decimal_or_zero(rec.get("sale_amount"))
+        sale_total += sale_amount
+        if status == "APPROVED":
+            payout_approved += payout
+        elif status == "REVERSED":
+            payout_reversed += payout
+        else:
+            payout_pending += payout
+        doc = {
+            "action_id": action_id, "network": "Impact", "retailer": rec.get("Campaign") or "PatPat",
+            "action_date": rec.get("action_date") or "", "status": status, "status_detail": rec.get("status_detail") or "",
+            "sale_amount": sale_amount, "payout": payout, "tax": _decimal_or_zero(rec.get("Tax")),
+            "subid1": click_id, "subid2": rec.get("Subid2") or "", "subid3": rec.get("Subid3") or "",
+            "sharedid": rec.get("Sharedid") or "", "action_tracker": rec.get("action_tracker") or "",
+            "click_matched": bool(click), "click_missing": bool(click_id and not click), "subid_missing": not bool(click_id),
+            "last_reconciled_at": now,
+        }
+        if click:
+            doc.update({"click_id": click["id"], "product_id": click.get("product_id"), "sku": click.get("sku"), "size": click.get("size"),
+                        "surface": click.get("surface"), "collection_id": click.get("collection_id"), "user_id": click.get("user_id") or ""})
+        await db.affiliate_network_actions.update_one({"network": "Impact", "action_id": action_id}, {"$set": doc}, upsert=True)
+    return {"ok": True, "start": start, "end": end, "actions": len(action_ids), "matched_clicks": matched,
+            "missing_click_rows": missing_click, "missing_subid_rows": missing_subid, "sale_amount_total": round(sale_total, 2),
+            "payout_pending": round(payout_pending, 2), "payout_approved": round(payout_approved, 2), "payout_reversed": round(payout_reversed, 2),
+            "reconciled_at": now}
 
 
 @api.get("/admin/affiliate/earnings")
