@@ -2116,7 +2116,10 @@ async def partner_click(product_id: str, request: Request, size: Optional[str] =
                         user: Optional[dict] = Depends(get_optional_user)):
     """First-party outbound click for exact Impact partner products. It creates a pseudonymous referral id, stores the
     internal attribution facts Siblingo is allowed to keep, then redirects with only non-PII Impact Sub IDs."""
-    product = await db.products.find_one({"id": product_id, "approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True}})
+    await ratelimit.hit("partner_click_ip", ratelimit.client_ip(request), 120, 3600, "Too many store openings from this connection. Please try again later.")
+    product = await db.products.find_one({"id": product_id, "approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True},
+                                         "image_approved": True, "price_verified": True, "link_verified": True,
+                                         "status": {"$nin": ["draft", "archived", "rejected"]}, "review_status": {"$ne": "rejected"}})
     if not product or product.get("affiliate_network") != "Impact":
         raise HTTPException(404, "Partner product not found")
     variants = product.get("variants") or []
