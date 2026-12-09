@@ -91,6 +91,7 @@ export default function DealPage() {
       ? (String(deal.match_type) === "exact_match" ? "Exact Match" : "Coordinating")
       : "");
   const coordLabel = deal.coordination_method === "same_color" ? "Same colour family" : "";
+  const matchEvidence = deal.coordination_evidence || deal.why_together || "";
   const retailerLabel = deal.store || deal.partner_name || "the retailer";
   const buyUrl = isColl ? null : (deal.kind === "affiliate" ? (deal.affiliate_url || deal.original_url) : deal.url);
   const canBuy = validUrl(buyUrl) && !/\/(search|s)\b|searchText=|searchTerm=|[?&](k|q|searchText|searchTerm)=/i.test(buyUrl || "");
@@ -192,6 +193,9 @@ export default function DealPage() {
               <span className="text-xs font-bold bg-brand/10 text-brand border border-brand/20 rounded-full px-2.5 py-1">{matchLabel}</span>
               {coordLabel && <span className="text-xs font-semibold bg-cream text-ink-soft border border-line rounded-full px-2.5 py-1 capitalize">{coordLabel}</span>}
             </div>
+          )}
+          {isColl && matchEvidence && (
+            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-ink-soft" data-testid="deal-match-evidence"><span className="font-bold text-ink">Why grouped:</span> {matchEvidence}</p>
           )}
           {price != null && price > 0 && (
             <div className="mt-3">
