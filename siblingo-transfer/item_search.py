@@ -485,7 +485,7 @@ async def catalog_product_candidates(query, size, exclude_retailer, color="", li
             "match_strength": match_strength(score),
             "match_score": round(score, 3),
             "checked_at": stock_checked_at if availability in {"available", "unavailable"} else None,
-            "note": "Exact size label from the approved partner catalog; recheck availability before checkout.",
+            "note": "Exact size label from the approved partner catalog; the merchant confirms final price and availability at checkout.",
         })
     return rows
 

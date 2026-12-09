@@ -8,8 +8,8 @@ import { RainbowColorPicker } from "../components/FamilyFilterPanel";
 const field = "w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const statusCopy = {
-  available: ["Available when last checked", "bg-emerald-50 text-emerald-700 border-emerald-200"],
-  unknown: ["Check availability", "bg-amber-50 text-amber-800 border-amber-200"],
+  available: ["Marked available", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+  unknown: ["Availability not confirmed", "bg-amber-50 text-amber-800 border-amber-200"],
   unavailable: ["Sold out", "bg-red-50 text-red-700 border-red-200"],
 };
 
@@ -122,7 +122,7 @@ export default function ItemSizeSearch() {
     </div>
 
     {error && <div role="alert" className="rounded-2xl bg-white border border-line p-5 text-red-700"><span>{error}</span><button type="button" onClick={() => setSearchParams({ q: form.q.trim(), size: form.size.trim() })} className="ml-3 underline font-bold" data-testid="item-search-retry">Try again</button></div>}
-    {loading && <p role="status" className="rounded-2xl bg-white border border-line p-5 text-ink-soft">Checking exact merchant size labels…</p>}
+    {loading && <p role="status" className="rounded-2xl bg-white border border-line p-5 text-ink-soft">Searching exact merchant size labels…</p>}
 
     {!loading && searched && data && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -130,8 +130,8 @@ export default function ItemSizeSearch() {
         <p className="text-xs text-ink-muted">Exact labels only — parents choose the final size.</p>
       </div>
       {!results.length && <div className="rounded-3xl bg-white border border-line p-8 text-ink-soft"><strong className="text-ink">No exact-size partner match.</strong><br />Try simpler item words, such as “navy cardigan” instead of a long store description. If the merchant prints a range label such as 7/8, entering either printed size can find it; the result still shows the merchant label exactly.</div>}
-      <ResultSection title="Available in this size when last checked" results={available} />
-      <ResultSection title="Exact size found — availability needs checking" results={unknown} />
+      <ResultSection title="Marked available in this size" results={available} />
+      <ResultSection title="Exact size found — availability not confirmed" results={unknown} />
       {unavailable.length > 0 && <details className="rounded-2xl border border-line bg-white p-4"><summary className="cursor-pointer font-bold text-ink">Sold-out exact matches ({unavailable.length})</summary><div className="pt-4"><ResultSection title="Sold out" results={unavailable} muted /></div></details>}
       <div className="rounded-2xl bg-blush border border-line p-4 text-sm text-ink-soft">{(data.notes || []).map(n => <p key={n}>{n}</p>)}</div>
     </>}
@@ -139,7 +139,7 @@ export default function ItemSizeSearch() {
     {!searched && <div className="grid md:grid-cols-3 gap-3 text-sm">
       <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">1. Describe the item.</strong><br /><span className="text-ink-soft">Use simple words like color and clothing type.</span></div>
       <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">2. Enter the exact missing size.</strong><br /><span className="text-ink-soft">Use the merchant’s exact size label when you know it. For Lulu Kids, girls often use numbers such as 8, while boys often use printed ranges such as 7/8; either printed part of the range can find that label.</span></div>
-      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">3. Check before checkout.</strong><br /><span className="text-ink-soft">The merchant confirms final availability, price, and checkout details.</span></div>
+      <div className="rounded-2xl bg-white border border-line p-4"><strong className="text-ink">3. Confirm at checkout.</strong><br /><span className="text-ink-soft">The merchant confirms final availability, price, and checkout details.</span></div>
     </div>}
   </div>;
 }
