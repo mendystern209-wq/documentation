@@ -4958,11 +4958,22 @@ async def reconcile_impact_actions(start: str, end: str, admin: dict = Depends(r
         raise HTTPException(422, "Impact reporting ranges cannot exceed 45 days")
     sid, token = _impact_reporting_credentials()
     url = f"https://api.impact.com/Mediapartners/{sid}/Reports/mp_action_listing_fast"
+    records = []
     async with httpx.AsyncClient(timeout=45) as client_http:
-        resp = await client_http.get(url, params={"START_DATE": start, "END_DATE": end}, auth=(sid, token), headers={"Accept": "application/json"})
-    if resp.status_code >= 400:
-        raise HTTPException(502, f"Impact report request failed with status {resp.status_code}")
-    records = (resp.json() or {}).get("Records") or []
+        page = 1
+        while page <= 20:
+            resp = await client_http.get(url, params={"START_DATE": start, "END_DATE": end, "Page": page}, auth=(sid, token), headers={"Accept": "application/json"})
+            if resp.status_code >= 400:
+                raise HTTPException(502, f"Impact report request failed with status {resp.status_code}")
+            payload = resp.json() or {}
+            records.extend(payload.get("Records") or [])
+            try:
+                num_pages = int(payload.get("@numpages") or 1)
+            except (TypeError, ValueError):
+                num_pages = 1
+            if page >= max(1, num_pages):
+                break
+            page += 1
     now = now_iso()
     matched = missing_click = missing_subid = 0
     payout_pending = payout_approved = payout_reversed = sale_total = 0.0
