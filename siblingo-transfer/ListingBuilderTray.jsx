@@ -103,10 +103,10 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
             <p>{total == null ? "Total shown once every item has a known price." : "Prices reflect the latest retailer check."}</p>
             <button type="button" onClick={() => setBuilder({ ...builder, items: [] })} data-testid="builder-clear" className="underline min-h-9">Clear listing</button>
           </div>
-          {askSignIn && !user && (
-            <p className="rounded-xl bg-blush px-3 py-2 text-sm text-ink" data-testid="builder-signin-prompt">Sign in to create the listing — your items stay in this browser. <button type="button" onClick={() => { localStorage.setItem("pending_auth_return", "/contribute?from=builder"); navigate("/auth"); }} data-testid="builder-signin-btn" className="font-bold text-brand underline">Sign in</button></p>
-          )}
         </div>
+      )}
+      {askSignIn && !user && (
+        <p className="mx-4 mb-3 rounded-xl bg-blush px-3 py-2 text-sm text-ink" data-testid="builder-signin-prompt">Sign in to create the listing — your items stay in this browser. <button type="button" onClick={() => { localStorage.setItem("pending_auth_return", "/contribute?from=builder"); navigate("/auth"); }} data-testid="builder-signin-btn" className="font-bold text-brand underline">Sign in</button></p>
       )}
     </section>
   );

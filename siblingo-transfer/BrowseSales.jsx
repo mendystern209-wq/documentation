@@ -97,11 +97,11 @@ function RainbowColorPicker({ value, onChange }) {
     <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">choose up to 3 · no color selected means every color is included</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="sale-color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="sale-color-rainbow-slider" className="flex-1 h-6 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="sale-color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
       <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-6 rounded-full appearance-none cursor-pointer" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
       <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -220,11 +220,11 @@ export default function BrowseSales() {
               <p className="text-sm font-bold text-ink">Two different truths side by side: lowest sale price on one side, strongest markdown percentage on the other.</p>
               <div className="mt-3 grid gap-4 lg:grid-cols-2">
                 <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-cheapest-panel">
-                  <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Cheapest sale prices</h2><span className="text-xs font-bold text-ink-soft">lowest current price first</span></div>
+                  <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h2 className="font-heading text-lg font-black text-ink">Cheapest sale prices</h2><span className="text-xs font-bold text-ink-soft">lowest current price first</span></div>
                   <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.cheapest.map((it) => <SaleCard key={`cheap-${it.retailer}-${it.id}`} it={it} />)}</ul>
                 </section>
                 <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-bargain-panel">
-                  <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-lg font-black text-ink">Biggest bargains</h2><span className="text-xs font-bold text-ink-soft">highest markdown percent first</span></div>
+                  <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h2 className="font-heading text-lg font-black text-ink">Biggest bargains</h2><span className="text-xs font-bold text-ink-soft">highest markdown percent first</span></div>
                   <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.biggest_bargain.map((it) => <SaleCard key={`bargain-${it.retailer}-${it.id}`} it={it} />)}</ul>
                 </section>
               </div>

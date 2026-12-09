@@ -492,7 +492,7 @@ export default function FamilyDeals() {
         </div>
       )}
 
-      {!(criteria.child_ids || []).length && results && results.results.length === 0 && (results.above_budget || []).length === 0 && results.catalog_count !== 0 && (
+      {results && results.results.length === 0 && (results.above_budget || []).length === 0 && results.catalog_count !== 0 && (
         <div data-testid="zero-result-state" className="bg-white rounded-3xl border border-line p-8 text-center">
           <div className="w-14 h-14 rounded-2xl bg-blush text-brand flex items-center justify-center mx-auto mb-3"><ShoppingBag size={26} /></div>
           <p className="font-heading font-extrabold text-lg text-ink" data-testid="zero-result-message">{results.zero_message || "No complete matches are currently available for everyone selected."}</p>
@@ -684,11 +684,11 @@ function CollectionsShowcase({ canUnlock, browseAll = false, onCard, suppressEmp
           <p className="text-sm font-bold text-ink">Two different truths side by side: the lowest required main-set price on one side, the strongest verified markdown percentage on the other. Optional extras are not counted as required.</p>
           <div className="mt-3 grid gap-4 xl:grid-cols-2">
             <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="family-comparison-cheapest-panel">
-              <div className="flex items-center justify-between px-1 pb-2"><h3 className="font-heading text-lg font-black text-ink">Cheapest current family sets</h3><span className="text-xs font-bold text-ink-soft">lowest main-set price first</span></div>
+              <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h3 className="font-heading text-lg font-black text-ink">Cheapest current family sets</h3><span className="text-xs font-bold text-ink-soft">lowest main-set price first</span></div>
               {cheapestSets.length ? <div className="grid gap-4 sm:grid-cols-2">{cheapestSets.map((c) => <DealCard key={`cheap-${c.id}`} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}</div> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft">No price-verified family sets match the current filters.</p>}
             </section>
             <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="family-comparison-bargain-panel">
-              <div className="flex items-center justify-between px-1 pb-2"><h3 className="font-heading text-lg font-black text-ink">Biggest bargains</h3><span className="text-xs font-bold text-ink-soft">highest verified markdown first</span></div>
+              <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h3 className="font-heading text-lg font-black text-ink">Biggest bargains</h3><span className="text-xs font-bold text-ink-soft">highest verified markdown first</span></div>
               {bargainSets.length ? <div className="grid gap-4 sm:grid-cols-2">{bargainSets.map((c) => <DealCard key={`bargain-${c.id}`} deal={c} canUnlock={canUnlock} fits={fits[c.id]} />)}</div> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft" data-testid="family-bargain-evidence-empty">No family set in the current filters has complete original-price evidence for every required piece, so Siblingo will not invent a bargain ranking.</p>}
             </section>
           </div>
