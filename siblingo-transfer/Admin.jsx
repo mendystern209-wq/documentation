@@ -1878,6 +1878,63 @@ function PartnersManager() {
   );
 }
 
+function ImpactReconciliationCard() {
+  const isoDay = (offset = 0) => { const d = new Date(); d.setDate(d.getDate() + offset); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const [start, setStart] = useState(isoDay(-7));
+  const [end, setEnd] = useState(isoDay(0));
+  const [summary, setSummary] = useState(null);
+  const [busy, setBusy] = useState("");
+  const load = useCallback(async () => {
+    try { const { data } = await api.get("/admin/impact/summary"); setSummary(data); }
+    catch { setSummary(null); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const reconcile = async () => {
+    setBusy("reconcile");
+    try {
+      const { data } = await api.post(`/admin/impact/reconcile?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+      toast.success(`Impact reconciled: ${data.actions} actions, ${data.matched_clicks} matched clicks`);
+      load();
+    } catch (e) { toast.error(apiError(e.response?.data?.detail)); }
+    finally { setBusy(""); }
+  };
+  const sendFeedback = async () => {
+    setBusy("feedback");
+    try {
+      const { data } = await api.post("/admin/impact/send-feedback?limit=20");
+      toast.success(`Feedback: ${data.sent} sent, ${data.skipped} skipped, ${data.duplicates} already sent`);
+      load();
+    } catch (e) { toast.error(apiError(e.response?.data?.detail)); }
+    finally { setBusy(""); }
+  };
+  const metric = (label, value) => <div className="rounded-xl bg-cream px-3 py-2"><p className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">{label}</p><p className="font-black text-ink">{value}</p></div>;
+  return (
+    <div className="bg-white rounded-3xl border border-line shadow-soft p-5" data-testid="impact-reconciliation-card">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <div><h3 className="font-heading font-bold text-lg text-ink">Impact / PatPat purchase reconciliation</h3>
+        <p className="text-xs text-ink-muted">Matches network actions to privacy-safe Siblingo click IDs. No customer or child data is sent to Impact.</p></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input aria-label="Impact reconcile start date" type="date" value={start} onChange={(e) => setStart(e.target.value)} className="h-9 rounded-lg border border-line px-2 text-sm" />
+          <input aria-label="Impact reconcile end date" type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="h-9 rounded-lg border border-line px-2 text-sm" />
+          <button data-testid="impact-reconcile-run" disabled={!!busy} onClick={reconcile} className="h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{busy === "reconcile" ? "Reconciling…" : "Reconcile"}</button>
+          <button data-testid="impact-feedback-run" disabled={!!busy} onClick={sendFeedback} className="h-9 px-3 rounded-full border border-brand text-brand text-xs font-bold disabled:opacity-40">{busy === "feedback" ? "Sending…" : "Send feedback emails"}</button>
+        </div>
+      </div>
+      {summary ? <>
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2 mb-3">
+          {metric("Actions", summary.actions)}{metric("Matched clicks", summary.matched_clicks)}{metric("Sales", `$${summary.sale_amount_total.toFixed(2)}`)}
+          {metric("Pending", `$${summary.payout_pending.toFixed(2)}`)}{metric("Approved", `$${summary.payout_approved.toFixed(2)}`)}{metric("Reversed", `$${summary.payout_reversed.toFixed(2)}`)}{metric("Feedback sent", summary.feedback_sent)}
+        </div>
+        {(summary.missing_click_rows > 0 || summary.missing_subid_rows > 0) && <p className="text-xs font-bold text-red-700 mb-2">Attribution leakage: {summary.missing_click_rows} actions with unmatched click IDs, {summary.missing_subid_rows} without Sub IDs.</p>}
+        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="text-left text-ink-muted"><th>Date</th><th>Status</th><th>Sale</th><th>Payout</th><th>Product</th><th>Size</th><th>Click</th><th>Feedback</th></tr></thead><tbody>
+          {summary.recent.length === 0 && <tr><td colSpan="8" className="py-4 text-center text-ink-muted">No Impact actions stored yet.</td></tr>}
+          {summary.recent.slice(0, 8).map((r) => <tr key={r.action_id} className="border-t border-line"><td className="py-2">{r.action_date || "—"}</td><td>{r.status || "—"}</td><td>${Number(r.sale_amount || 0).toFixed(2)}</td><td>${Number(r.payout || 0).toFixed(2)}</td><td className="max-w-44 truncate">{r.product_id || "—"}</td><td>{r.size || "—"}</td><td>{r.click_matched ? "Matched" : r.click_missing ? "Missing" : "No SubID"}</td><td>{r.feedback_sent_at ? "Sent" : r.feedback_email_status || "—"}</td></tr>)}
+        </tbody></table></div>
+      </> : <p className="text-sm text-ink-muted">Impact reconciliation summary could not be loaded yet.</p>}
+    </div>
+  );
+}
+
 function EarningsReport() {
   const [data, setData] = useState({ partners: [], total_owed: 0 });
   const [draft, setDraft] = useState({});
@@ -1899,6 +1956,7 @@ function EarningsReport() {
 
   return (
     <div className="space-y-4" data-testid="earnings-report">
+      <ImpactReconciliationCard />
       <div className="bg-white rounded-3xl border border-line shadow-soft p-5">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-heading font-bold text-lg text-ink">Affiliate earnings</h3>

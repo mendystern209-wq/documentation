@@ -5045,6 +5045,19 @@ async def _purchase_feedback_items(action: dict) -> list:
     return rows or ["- Partner item — exact size chosen at the store"]
 
 
+@api.get("/admin/impact/summary")
+async def impact_reconciliation_summary(admin: dict = Depends(require_admin)):
+    rows = await db.affiliate_network_actions.find({"network": "Impact"}, {"_id": 0}).sort("action_date", -1).to_list(500)
+    def total_status(status):
+        return round(sum((r.get("payout") or 0) for r in rows if (r.get("status") or "").upper() == status), 2)
+    return {"actions": len(rows), "matched_clicks": sum(1 for r in rows if r.get("click_matched")),
+            "missing_click_rows": sum(1 for r in rows if r.get("click_missing")), "missing_subid_rows": sum(1 for r in rows if r.get("subid_missing")),
+            "sale_amount_total": round(sum((r.get("sale_amount") or 0) for r in rows), 2),
+            "payout_pending": total_status("PENDING"), "payout_approved": total_status("APPROVED"), "payout_reversed": total_status("REVERSED"),
+            "feedback_sent": sum(1 for r in rows if r.get("feedback_sent_at")),
+            "recent": rows[:50]}
+
+
 @api.post("/admin/impact/send-feedback")
 async def send_impact_purchase_feedback(limit: int = 20, admin: dict = Depends(require_admin)):
     """Send one deduplicated transactional sizing-feedback request for matched Impact purchases. This is deliberately
