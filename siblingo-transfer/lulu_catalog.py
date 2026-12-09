@@ -483,6 +483,16 @@ def display_departments(values):
     return out
 
 
+def display_season(value):
+    """Shopper-facing broad season; merchant year-specific values such as fall 2025 collapse into fall."""
+    raw = str(value or "").strip()
+    key = raw.casefold()
+    for season in ("spring", "summer", "fall", "winter"):
+        if key == season or key.startswith(season + " "):
+            return season
+    return raw
+
+
 def apply_display_category(row, source):
     """Use a canonical garment form derived from explicit merchant title/category evidence for filtering,
     while preserving the noisy/raw merchant category separately. Owner-curated category labels win."""
@@ -764,7 +774,7 @@ def catalog_facets(rows):
         _facet_memo.update(key=key, value={"occasions": sorted({o for p in rows for o in p["occasions"]}),
                                            "departments": sorted({d for p in rows for d in p["departments"]}),
                                            "categories": sorted({p["category"] for p in rows}),
-                                           "seasons": sorted({p["season"] for p in rows if p.get("season")}),
+                                           "seasons": sorted({display_season(p["season"]) for p in rows if p.get("season")}),
                                            "stores": sorted({p["retailer"] for p in rows}),
                                            "sizes": size_filter_options(rows), "section_tree": section_tree(rows)})
     return _facet_memo["value"]

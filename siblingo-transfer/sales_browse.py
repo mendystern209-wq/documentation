@@ -59,7 +59,7 @@ def _facets(items):
         "occasions": sorted({o for i in items for o in (i.get("occasions") or []) if o}),
         "departments": sorted({d for i in items for d in (i.get("departments") or []) if d}),
         "categories": sorted({i.get("category") for i in items if i.get("category")}),
-        "seasons": sorted({i.get("season") for i in items if i.get("season")}),
+        "seasons": sorted({lulu_catalog.display_season(i.get("season")) for i in items if i.get("season")}),
         "stores": sorted({i.get("retailer") for i in items if i.get("retailer")}),
         "sizes": sizes,
         "section_tree": lulu_catalog.section_tree(items),
