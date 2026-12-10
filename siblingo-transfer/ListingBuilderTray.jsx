@@ -9,6 +9,19 @@ import { BuyLinks } from "./BuyLinks";
 
 const dollars = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 
+function mainColorEvidence(item) {
+  const pixels = item?.color_details?.pixels || [];
+  const main = pixels.find((pixel) => pixel.role === "main") || [...pixels].sort((a, b) => Number(b.share || 0) - Number(a.share || 0))[0];
+  return main?.family || item?.color || (item?.colors || [])[0] || "";
+}
+function sizeSearchFromAnchor(size) {
+  const raw = String(size || "").trim();
+  if (!raw.includes("/")) return raw;
+  const parts = raw.split("/").map((part) => part.trim()).filter(Boolean);
+  const unit = (parts[parts.length - 1].match(/(?:m|y|t)$/i) || [""])[0];
+  return parts.map((part, index) => (unit && index < parts.length - 1 && /^\d+(?:\.5)?$/.test(part) ? `${part}${unit}` : part)).join(",");
+}
+
 export function useBuilder() {
   const [b, setB] = useState(loadBuilder);
   useEffect(() => {
@@ -50,16 +63,23 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
     if (!user) { setAskSignIn(true); return; }
     navigate("/contribute?from=builder");
   };
-  if (n === 0) {
-    return (
-      <section className="rounded-2xl border border-dashed border-brand/30 bg-white px-4 py-2.5 text-sm text-ink-soft" data-testid="builder-empty" aria-live="polite">
-        <div className="flex items-center gap-3">
-          <Shirt size={17} className="text-brand shrink-0" aria-hidden="true" />
-          <p><b className="text-ink">Build a boutique listing:</b> choose an exact size, press <b className="text-ink">Copy for listing</b>, then paste it into your draft.</p>
-        </div>
-      </section>
-    );
-  }
+  const anchor = builder.items.find((i) => i.kind === "clothing" && (i.color || (i.colors || [])[0])) || builder.items.find((i) => i.kind === "clothing");
+  const anchorColor = mainColorEvidence(anchor);
+  const laneForAudience = { girls: "Girls", boys: "Boys", baby: "Baby" }[anchor?.audience || ""] || "";
+  const browseMatch = (world, subcategory = "") => {
+    const params = new URLSearchParams();
+    if (laneForAudience && world !== "Accessories") params.set("lane", laneForAudience);
+    if (world) params.set("section_world", world);
+    if (subcategory) params.set("subcategory", subcategory);
+    if (anchorColor) params.set("colors", `main:${String(anchorColor).toLowerCase()}`);
+    if (anchor?.size && world !== "Accessories") params.set("size", sizeSearchFromAnchor(anchor.size));
+    navigate(`/catalog?${params.toString()}`);
+  };
+  const matchButtons = [
+    ["Skirt", "Bottoms", "skirts"], ["Pants", "Bottoms", "pants"], ["Top", "Tops", ""],
+    ["Dress", "Dresses & one-pieces", "dresses"], ["Finishing", "Accessories", ""],
+  ];
+  if (n === 0) return null;
   return (
     <section className="sticky top-16 z-30 rounded-2xl border border-brand/30 bg-white shadow-lift" data-testid="builder-tray" aria-label="Listing builder">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
@@ -74,6 +94,10 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
           <button type="button" onClick={create} data-testid="builder-create-btn" className="min-h-9 px-4 rounded-full bg-brand text-white text-xs font-bold flex-1 sm:flex-none">Create listing</button>
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-line/70 px-4 py-1.5" data-testid="builder-match-shortcuts">
+        <span className="text-[11px] font-bold text-ink-soft">Match next{anchorColor ? ` with ${anchorColor}` : ""}:</span>
+        {matchButtons.map(([label, world, sub]) => <button key={label} type="button" onClick={() => browseMatch(world, sub)} data-testid={`builder-match-${label.toLowerCase()}`} className="min-h-8 rounded-full border border-line bg-cream/60 px-2.5 text-[11px] font-bold text-ink hover:border-brand/50">{label}</button>)}
+      </div>
       {open && (
         <div className="px-4 pb-3 space-y-2">
           <div className="grid md:grid-cols-2 gap-3" data-testid="builder-composition-area">
@@ -84,10 +108,10 @@ export function ListingBuilderTray({ builder, setBuilder, onBrowseAccessories, a
             <p>{total == null ? "Total shown once every item has a known price." : "Prices reflect the latest retailer check."}</p>
             <button type="button" onClick={() => setBuilder({ ...builder, items: [] })} data-testid="builder-clear" className="underline min-h-9">Clear listing</button>
           </div>
-          {askSignIn && !user && (
-            <p className="rounded-xl bg-blush px-3 py-2 text-sm text-ink" data-testid="builder-signin-prompt">Sign in to create the listing — your items stay in this browser. <button type="button" onClick={() => { localStorage.setItem("pending_auth_return", "/contribute?from=builder"); navigate("/auth"); }} data-testid="builder-signin-btn" className="font-bold text-brand underline">Sign in</button></p>
-          )}
         </div>
+      )}
+      {askSignIn && !user && (
+        <p className="mx-4 mb-3 rounded-xl bg-blush px-3 py-2 text-sm text-ink" data-testid="builder-signin-prompt">Sign in to create the listing — your items stay in this browser. <button type="button" onClick={() => { localStorage.setItem("pending_auth_return", "/contribute?from=builder"); navigate("/auth"); }} data-testid="builder-signin-btn" className="font-bold text-brand underline">Sign in</button></p>
       )}
     </section>
   );

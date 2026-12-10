@@ -119,7 +119,7 @@ const FAMILY_HEX = { red: "#e11d48", orange: "#f97316", yellow: "#eab308", green
 function RainbowColorPicker({ value, onChange }) {
   const { t } = useI18n();
   const selected = (value || "").split(",").filter(Boolean);
-  const [hue, setHue] = useState(499);
+  const [hue, setHue] = useState(486);
   const [tone, setTone] = useState(62);
   const [role, setRole] = useState("main");
   const color = shadeFor(hue, tone);
@@ -137,11 +137,11 @@ function RainbowColorPicker({ value, onChange }) {
     <legend className="text-xs font-semibold text-ink px-1">{t("Color rainbow")} <span className="font-normal text-ink-soft">{t("first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3")}</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "4px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span><span className="text-right">{t("Brown · navy · black · gray · cream/white")}</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "4px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span></div>
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
       <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -149,7 +149,6 @@ function RainbowColorPicker({ value, onChange }) {
       <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{t("Add color")}</button>
       {selected.map((x) => { const c = colorChoice(x); const shown = chipLabel(c.color); return <button type="button" key={x} onClick={() => onChange(selected.filter((y) => y !== x).join(","))} aria-label={`Remove ${c.role} ${shown}`} data-testid={`color-chip-${c.role}-${String(c.color).replace(/[^a-z0-9]+/gi, "-")}`} className="min-h-9 px-3 rounded-full border border-line text-xs font-bold capitalize flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border" style={{ background: c.color }} />{c.role === "main" ? "Main" : "Accent"} {shown} ×</button>; })}
     </div>
-    <p className="text-[11px] text-ink-soft">{t("Exact shades use product-image color evidence when available; merchant color words remain supporting evidence.")}</p>
   </fieldset>;
 }
 
@@ -531,10 +530,7 @@ export function CatalogSectionTree({ tree, selected, onSelect }) {
   };
   const laneLabel = (label) => label === "Kids" ? t("Boys/Girls") : t(label);
   return <section className="rounded-2xl border border-line bg-cream/70 p-2.5" aria-label="Catalog sections" data-testid="catalog-section-tree">
-    <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
-      <p className="text-xs font-black uppercase tracking-wide text-brand">{t("Browse sections")}</p>
-      {(selected.lane || selected.section_world || selected.subcategory) && <button type="button" onClick={() => choose("")} className="min-h-8 px-2 text-xs font-bold text-ink underline" data-testid="clear-catalog-section">{t("Clear section")}</button>}
-    </div>
+    {(selected.lane || selected.section_world || selected.subcategory) && <div className="flex justify-end px-1 pb-1"><button type="button" onClick={() => choose("")} className="min-h-8 px-2 text-xs font-bold text-ink underline" data-testid="clear-catalog-section">{t("Clear section")}</button></div>}
     <div className="flex gap-1.5 overflow-x-auto pb-2">
       {tree.map((lane) => {
         const active = selected.lane === lane.id;
@@ -728,7 +724,7 @@ export default function LuluCatalog() {
     <div id="lulu-filters" className="relative bg-white border border-line rounded-2xl p-2 md:p-2.5 mb-3 space-y-1.5">
       <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
         <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} data-testid="catalog-clear-filters" className="min-h-8 px-2 underline text-[11px] font-bold text-ink">{t("Clear filters")}</button>
-        <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-2.5 rounded-full border border-line bg-white text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
+        <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-2 underline text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
       </div>
       {!filtersCollapsed && <>
       <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
@@ -750,7 +746,7 @@ export default function LuluCatalog() {
       <RainbowColorPicker value={filters.colors || ""} onChange={(v) => update("colors", v)} />
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
-        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />{t("Marked available in the selected size")}</label>
+        
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
         
       </div>
