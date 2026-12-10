@@ -90,6 +90,7 @@ def families_of(p: dict) -> list:
         if p.get(key):
             evidence.append(str(p[key]))
     evidence.extend(str(x) for x in (p.get("colors") or []) if x)
+    evidence.extend(str(v["color"]) for v in (p.get("variants") or []) if v.get("color"))
     fams = []
     for text in evidence:
         for fam in color_enrichment.merchant_families(text):
