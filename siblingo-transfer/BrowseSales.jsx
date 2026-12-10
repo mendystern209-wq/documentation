@@ -103,14 +103,18 @@ function RainbowColorPicker({ value, onChange }) {
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="sale-color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
       <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-6 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
-      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
+      <div className="flex items-start gap-2">
+        <div className="flex-1 space-y-0.5">
+          <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-6 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+          <div className="flex justify-between text-[10px] font-semibold text-ink-muted"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
+        </div>
+        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="sale-color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">{t("Main color")}</option><option value="accent">{t("Also in the piece")}</option></select>
+        <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="sale-color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{t("Add color")}</button>
+      </div>
     </div>
-    <div className="flex flex-wrap items-center gap-2">
-      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="sale-color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">{t("Main color")}</option><option value="accent">{t("Also in the piece")}</option></select>
-      <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="sale-color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{t("Add color")}</button>
+    {selected.length > 0 && <div className="flex flex-wrap items-center gap-2">
       {selected.map((x) => { const c = colorChoice(x); const shown = c.color.startsWith("#") ? describeShade(c.color) : c.color; return <button type="button" key={x} onClick={() => onChange(selected.filter((y) => y !== x).join(","))} aria-label={`Remove ${c.role} ${shown}`} data-testid={`sale-color-chip-${c.role}-${String(c.color).replace(/[^a-z0-9]+/gi, "-")}`} className="min-h-9 px-3 rounded-full border border-line text-xs font-bold capitalize flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border" style={{ background: c.color }} />{c.role === "main" ? "Main" : "Accent"} {shown} ×</button>; })}
-    </div>
+    </div>}
   </fieldset>;
 }
 
