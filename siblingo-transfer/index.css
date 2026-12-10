@@ -82,5 +82,5 @@ fieldset.legacy-readonly button, fieldset.legacy-readonly input, fieldset.legacy
 
 /* slider knobs: a visible grippable piece, not a bare circle */
 input[type="range"].siblingo-range-thumb { cursor: pointer; }
-input[type="range"].siblingo-range-thumb::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 26px; border-radius: 7px; background: #ffffff; border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4), inset 0 0 0 2px rgba(36,48,63,0.12); margin-top: -8px; }
-input[type="range"].siblingo-range-thumb::-moz-range-thumb { width: 14px; height: 26px; border-radius: 7px; background: #ffffff; border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+input[type="range"].siblingo-range-thumb::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 26px; border-radius: 7px; background: var(--thumb-fill, #ffffff); border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4), inset 0 0 0 2px #ffffff; margin-top: -8px; }
+input[type="range"].siblingo-range-thumb::-moz-range-thumb { width: 14px; height: 26px; border-radius: 7px; background: var(--thumb-fill, #ffffff); border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4), inset 0 0 0 2px #ffffff; }
