@@ -137,11 +137,11 @@ function RainbowColorPicker({ value, onChange }) {
     <legend className="text-xs font-semibold text-ink px-1">{t("Color rainbow")} <span className="font-normal text-ink-soft">{t("first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3")}</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "12px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "4px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
       <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span><span className="text-right">{t("Brown · navy · black · gray · cream/white")}</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "12px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)`, backgroundClip: "padding-box", border: "1px solid rgba(82, 62, 72, 0.28)", borderRight: "4px solid transparent", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
       <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -701,9 +701,9 @@ export default function LuluCatalog() {
   const selectedColorValues = (filters.colors || "").split(",").map(colorChoice).filter((choice) => choice.color);
   const coordinationColorsReady = selectedColorValues.length >= 2;
   return <div data-testid="lulu-catalog">
-    <div className="mb-4"><FindMeTabs /></div>
-    <div className="mb-2 flex flex-wrap gap-2 justify-between items-center">
-      <h1 className="font-heading font-black text-2xl md:text-3xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1>
+    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <FindMeTabs />
+      <h1 className="font-heading font-black text-xl md:text-2xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1>
     </div>
     <div className="mb-4 space-y-3" data-testid="listing-builder">
       <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
@@ -726,7 +726,10 @@ export default function LuluCatalog() {
     {lookOpen && <div className="fixed inset-0 z-[110] bg-ink/40" role="dialog" aria-modal="true" aria-label="Family cart" onClick={() => setLookOpen(false)}><div className="absolute bottom-0 right-0 top-0 w-full max-w-3xl overflow-y-auto bg-cream p-3 shadow-lift md:p-5" onClick={(e) => e.stopPropagation()}><div className="mb-3 flex justify-end"><button type="button" onClick={() => setLookOpen(false)} className="min-h-10 rounded-full border border-line bg-white px-4 text-sm font-black text-ink" data-testid="close-family-cart">{t("Close cart")}</button></div><LuluFamilyLook trackingByMerchant={data?.tracking_by_merchant || {}} rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);setLookOpen(false);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} onBrowseMatch={({world,subcategory,color,size,lane,rowId})=>{if(rowId)setTarget(rowId);setFilters(f=>({...f,q:"",department:"",category:"",lane:world==="Accessories"?"":(lane||""),section_world:world||"",subcategory:subcategory||"",size:world==="Accessories"?"":(sizeSearchFromAnchor(size)||f.size),colors:color?`main:${String(color).toLowerCase()}`:""}));setPage(1);setLookOpen(false);setTimeout(()=>document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"}),60);}} /></div></div>}
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}
     <div id="lulu-filters" className="relative bg-white border border-line rounded-2xl p-2 md:p-2.5 mb-3 space-y-1.5">
-      <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="absolute right-2 top-2 z-10 min-h-8 px-2.5 rounded-full border border-line bg-white text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
+      <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
+        <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} data-testid="catalog-clear-filters" className="min-h-8 px-2 underline text-[11px] font-bold text-ink">{t("Clear filters")}</button>
+        <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-2.5 rounded-full border border-line bg-white text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
+      </div>
       {!filtersCollapsed && <>
       <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
       <div className="flex flex-wrap items-center gap-2">
@@ -745,15 +748,11 @@ export default function LuluCatalog() {
         <label className="text-xs font-semibold">{t("Sort by")}<select className={`${field} mt-1`} value={filters.sort} onChange={e=>update("sort",e.target.value)}><option value="featured">{t("Featured")}</option><option value="price_asc">{t("Cheapest first")}</option><option value="bargain">{t("Biggest bargains")}</option><option value="compare">{t("Cheapest + bargains")}</option><option value="price_desc">{t("Most expensive first")}</option><option value="name">{t("Name")}</option></select></label>
       </div>
       <RainbowColorPicker value={filters.colors || ""} onChange={(v) => update("colors", v)} />
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/20 bg-blush/25 px-3 py-2" data-testid="color-coordination-entry">
-        <p className="text-xs font-semibold text-ink-soft">{coordinationColorsReady ? `Ready: ${describeShade(selectedColorValues[0].color)} + ${describeShade(selectedColorValues[1].color)}.` : t("Pick two colors to coordinate a listing.")}</p>
-        <button type="button" disabled={!coordinationColorsReady} onClick={() => setCoordinationOpen(true)} data-testid="create-color-coordination" className="min-h-9 rounded-full bg-ink px-4 text-xs font-black text-white disabled:opacity-40">{t("Create color coordination")}</button>
-      </div>
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
         <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />{t("Marked available in the selected size")}</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
-        <button onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">{t("Clear filters")}</button>
+        
       </div>
       </>}
     </div>
