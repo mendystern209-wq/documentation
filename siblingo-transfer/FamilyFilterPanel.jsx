@@ -103,13 +103,16 @@ function Control({ id, label, value, open, onOpenChange, children, title, mobile
       </span>
     </button>
   );
+  const doneRow = (
+    <div className="mt-4 flex justify-end">
+      <button type="button" onClick={() => change(false)} data-testid={`${testid}-done`} className="h-10 px-5 rounded-full bg-brand text-white text-sm font-bold hover:bg-brand-hover transition-colors">{t("Done")}</button>
+    </div>
+  );
   const body = (
     <div data-testid={`${testid}-popup`}>
       <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">{t(title || label)}</p>
       {children}
-      <div className="mt-4 flex justify-end">
-        <button type="button" onClick={() => change(false)} data-testid={`${testid}-done`} className="h-10 px-5 rounded-full bg-brand text-white text-sm font-bold hover:bg-brand-hover transition-colors">{t("Done")}</button>
-      </div>
+      {doneRow}
     </div>
   );
   if (mobile) {
@@ -123,7 +126,13 @@ function Control({ id, label, value, open, onOpenChange, children, title, mobile
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent side="bottom" align="start" sideOffset={6} collisionPadding={12} className="w-[min(92vw,380px)] max-h-[min(46vh,520px)] overflow-y-auto rounded-2xl border border-line bg-white p-4 shadow-lg" aria-label={title || label}>{body}</PopoverContent>
+      <PopoverContent side="bottom" align="start" sideOffset={6} collisionPadding={12} className="flex max-h-[min(72vh,640px)] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl border border-line bg-white p-0 shadow-lg" aria-label={title || label}>
+        <div className="overflow-y-auto p-4 pb-1" data-testid={`${testid}-popup-scroll`}>
+          <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">{t(title || label)}</p>
+          {children}
+        </div>
+        <div className="border-t border-line/60 bg-white px-4 py-2.5 shadow-[0_-4px_10px_rgba(0,0,0,0.06)]">{doneRow}</div>
+      </PopoverContent>
     </Popover>
   );
 }

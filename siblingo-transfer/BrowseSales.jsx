@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Tag, ExternalLink, Search, SlidersHorizontal } from "lucide-react";
 import FindMeTabs from "../components/FindMeTabs";
 import api from "../lib/apiClient";
-import { CatalogSectionTree } from "./LuluCatalog";
+import { CatalogSectionTree, readCatalogGuestChildren, childSizes, childLane, ChildPicker } from "./LuluCatalog";
 import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, patchSharedShopperFilters } from "../lib/sharedShopperFilters";
 import { useI18n } from "../i18n";
 
@@ -170,13 +170,14 @@ function SaleCard({ it }) {
   </li>;
 }
 
-const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "", compare: false };
+const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "", compare: false, child: "" };
 const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function BrowseSales() {
   const { t } = useI18n();
   const [d, setD] = useState(null);
   const [filters, setFilters] = useState(() => ({ ...blank, ...catalogSharedPatch(undefined, "sale") }));
+  const [guestChildren] = useState(() => readCatalogGuestChildren());
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
@@ -210,7 +211,16 @@ export default function BrowseSales() {
 
       {showFilters && <section className="mt-5 rounded-3xl border border-line bg-white p-3 sm:p-4 space-y-3" data-testid="browse-sales-filters">
         <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch, department: "" })); setPage(1); }} />
-        <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-52 flex-1"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
+          <ChildPicker children={guestChildren} value={filters.child || ""} onChange={(id) => {
+            const child = guestChildren.find((c) => c.id === id);
+            if (!child) { setFilters((f) => ({ ...f, child: "" })); setPage(1); return; }
+            const sizes = childSizes(child);
+            setFilters((f) => ({ ...f, child: id, size: sizes.join(","), lane: childLane(child) || f.lane, section_world: "", subcategory: "" }));
+            setPage(1);
+          }} />
+        </div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
           {selectRow.map(([key, label, values]) => { const publicValues = key === "occasion" ? (values || []).filter((v) => v !== "family_photos") : values; return <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{filters[key] && !publicValues.includes(filters[key]) && <option value={filters[key]}>{filterValueLabel(filters[key])}</option>}{publicValues.map((v) => <option key={v} value={v}>{filterValueLabel(v)}</option>)}</select></label>; })}
           <label className="text-xs font-semibold text-ink">Max price ($)<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={(e) => update("max_price", e.target.value)} data-testid="sale-filter-max-price" /></label>

@@ -27,7 +27,7 @@ function mainColorEvidence(product) {
   return main?.family || product?.color || (product?.colors || [])[0] || "";
 }
 const field = "w-full rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
-const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "", compare: false };
+const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "", compare: false, child: "" };
 const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const compactField = "w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 function hslToHex(h, s, l) {
@@ -154,6 +154,40 @@ function RainbowColorPicker({ value, onChange }) {
 }
 
 export const sizeList = (v) => (v || "").split(",").map((x) => x.trim()).filter(Boolean);
+
+export function readCatalogGuestChildren() {
+  try { const g = JSON.parse(localStorage.getItem("siblingo.guest_family") || "null"); if (g && Array.isArray(g.children)) return g.children; } catch { /* ignore */ }
+  return [];
+}
+
+export function childSizes(child) {
+  const out = [];
+  for (const entry of child?.brand_sizes || []) { const sz = String(entry?.size || "").trim(); if (sz && !out.includes(sz)) out.push(sz); }
+  const note = String(child?.size_note || "").trim();
+  if (note && !out.includes(note)) out.push(note);
+  return out;
+}
+
+export function childLane(child) {
+  const type = String(child?.type || "");
+  if (type.startsWith("baby")) return "Baby";
+  if (type.startsWith("teen")) return "Teens";
+  if (type === "girl") return "Girls";
+  if (type === "boy") return "Boys";
+  return "";
+}
+
+export function ChildPicker({ children, value, onChange }) {
+  const { t } = useI18n();
+  if (!children.length) return null;
+  return <label className="flex min-w-44 items-center gap-2 text-xs font-semibold text-ink" data-testid="catalog-child-picker">
+    <span className="shrink-0">{t("Child")}</span>
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={`${field} min-w-0 flex-1`} aria-label={t("Shop for a specific child")}>
+      <option value="">{t("Anyone")}</option>
+      {children.map((c) => <option key={c.id} value={c.id}>{c.nickname || c.type}</option>)}
+    </select>
+  </label>;
+}
 const COPY_TRAY_KEY = "siblingo-listing-copy-tray-v1";
 function loadCopyTray() {
   try { const raw = JSON.parse(localStorage.getItem(COPY_TRAY_KEY) || "[]"); return Array.isArray(raw) ? raw.filter((x) => x?.key && x?.product?.canonical_url && x?.variant) : []; } catch { return []; }
@@ -534,6 +568,7 @@ export default function LuluCatalog() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => ({ ...CATALOG_FILTER_DEFAULTS, ...catalogSharedPatch() }));
+  const [guestChildren] = useState(() => readCatalogGuestChildren());
   const [look,setLook] = useState(loadFamilyLook);
   const [target,setTarget] = useState(()=>look[0].id);
   useEffect(() => { saveFamilyLook(look); }, [look]);
@@ -692,7 +727,16 @@ export default function LuluCatalog() {
       <div className="flex justify-end"><button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-9 px-3 rounded-full border border-line bg-white text-xs font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button></div>
       {!filtersCollapsed && <>
       <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
-      <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder={t("Search a style, color or product name")} value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-52 flex-1"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder={t("Search a style, color or product name")} value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
+        <ChildPicker children={guestChildren} value={filters.child || ""} onChange={(id) => {
+          const child = guestChildren.find((c) => c.id === id);
+          if (!child) { setFilters((f) => ({ ...f, child: "" })); setPage(1); return; }
+          const sizes = childSizes(child);
+          setFilters((f) => ({ ...f, child: id, size: sizes.join(","), lane: childLane(child) || f.lane, section_world: "", subcategory: "" }));
+          setPage(1);
+        }} />
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-1.5">
         {[['occasion', 'Occasion', data?.facets.occasions], ['department', 'Shopping for', data?.facets.departments], ['category', 'Clothing type', data?.facets.categories], ['season', 'Season', data?.facets.seasons], ['store', 'Store', data?.facets.stores], ['size', 'Size', data?.facets.sizes]].map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{t(label)}<select value={filters[key]} onChange={e => update(key, e.target.value)} className={`${field} mt-1`}><option value="">{t("All")}</option>{key === "size" && filters.size.includes(",") && <option value={filters.size}>{`${sizeList(filters.size).length} sizes selected`}</option>}{key !== "size" && filters[key] && !(values || []).includes(filters[key]) && <option value={filters[key]}>{filterValueLabel(filters[key])}</option>}{values?.map(v => <option key={v} value={v}>{filterValueLabel(v)}</option>)}</select></label>)}
         <label className="text-xs font-semibold">{t("Max price ($)")}<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={e=>update("max_price",e.target.value)} /></label>

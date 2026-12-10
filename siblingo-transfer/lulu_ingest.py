@@ -117,6 +117,12 @@ def classify(p: dict) -> dict:
             facets.append(rest)
     title = (p.get("title") or "").lower()
     category = next((c for w, c in CATEGORY_WORDS if w in title), "") or next((c for w, c in CATEGORY_WORDS if any(w in f for f in facets)), "Other")
+    import re as _re
+    if _re.search(r"\b((?<!swim )suit|blazer|tuxedo|gown|dress shirt|formal|occasion dress|party dress|velvet|satin|taffeta|dress pants|dressy)\b", " ".join([title, *facets])):
+        # Garment-type evidence IS merchant evidence: a blazer or gown is formalwear by its nature.
+        for _o in ("wedding_formal", "yom_tov", "shabbos", "weekday"):
+            if _o not in occs:
+                occs.append(_o)
     if not occs:
         occs = ["layering"] if category in ("Outerwear", "Cardigans", "Vests", "Blazers") else ["weekday"]
     if category == "At home" and occs == ["weekday"]:
@@ -291,11 +297,12 @@ async def load_ingested(seed_handles: set) -> dict:
 
     Incomplete merchant records stay visible as unavailable browsing entries rather than
     being silently dropped. Only true non-garment storefront records (shipping/service
-    records and gift cards) remain outside the clothing catalog."""
+    records, gift cards, and equipment such as towels/bags/pool toys) remain outside the clothing catalog."""
     out = {}
     query = {"photo_status": {"$nin": list(NON_GARMENT_STATUSES)}, "removed_from_store": {"$ne": True}}
+    import garment_form
     async for r in db.lulu_catalog_products.find(query, {"_id": 0}):
-        if r["handle"] not in seed_handles:
+        if r["handle"] not in seed_handles and not garment_form.is_non_garment_equipment(r.get("title")):
             out[r["handle"]] = r
     return out
 

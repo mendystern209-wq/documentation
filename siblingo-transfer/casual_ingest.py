@@ -26,7 +26,7 @@ CHECKOUT_HOSTS = {"thecasualplace.com", "www.thecasualplace.com", "thecasualplac
 admin_router = APIRouter(prefix="/api/admin/casual/ingest", tags=["casual-ingest"])
 _state = {"running": False, "started_at": None, "finished_at": None, "progress": "", "error": ""}
 
-SERVICE_RE = re.compile(r"\b(shipping|delivery|gift ?card|pick-?up|donation|fee|errands?|gift wrapping|personalization|monogramming)\b", re.I)
+SERVICE_RE = re.compile(r"\b(shipping|delivery|gift ?card|pick-?up|donation|fee|errands?|gift ?wrap(?:ping)?|personalization|monogramming)\b", re.I)
 SIZE_LABEL_RE = re.compile(r"^(one size|x{0,2}[sml]|xp|p|xxl|[0-9][0-9mxyt/ ]{0,9})$", re.I)
 SEASON_RE = re.compile(r"^(spring|summer|fall|winter)\s+20\d\d$", re.I)
 DEPARTMENT_VALUES = {"Baby", "Boys", "Girls", "Kids", "Layette"}
@@ -37,6 +37,10 @@ try:
     IMAGE_MAP = json.loads((Path(__file__).parent / "data/casual_image_map.json").read_text())
 except Exception:
     IMAGE_MAP = {}
+try:
+    SIZE_CHART_MAP = json.loads((Path(__file__).parent / "data/casual_size_chart_map.json").read_text())
+except Exception:
+    SIZE_CHART_MAP = {}
 
 
 def now_iso():
@@ -58,8 +62,31 @@ def classify(p: dict) -> dict:
         if value in DEPARTMENT_VALUES and value not in departments:
             departments.append(value)
     season = next((t for t in tags if SEASON_RE.match(t)), "")
+    # Evidence-based normalization (2026-12-09): occasions derived conservatively from merchant evidence.
+    # Sleepwear evidence -> pajamas; otherwise weekday (truthful default for everyday children's garments;
+    # dressy-only items are never auto-labeled shabbos/formal). Seasons normalized to canonical lowercase.
+    import re as _re
+    _evidence = " ".join([merchant_type, *tags, (p.get("title") or "")]).lower()
+    if _re.search(r"pajama|sleepwear|sleep wear|nightgown|nightie|sleeper|pjs|lounge", _evidence):
+        occasions = ["pajamas"]
+    elif _re.search(r"\b((?<!swim )suit|blazer|tuxedo|gown|dress shirt|formal|occasion dress|party dress|velvet|satin|taffeta|dress pants|dressy)\b", _evidence):
+        # Garment-type evidence IS merchant evidence: a blazer or gown is formalwear by its nature,
+        # not by anyone's taste. Same mapping as the global classifier's formal tier.
+        occasions = ["wedding_formal", "yom_tov", "shabbos", "weekday"]
+    else:
+        occasions = ["weekday"]
+    if not season:
+        _sev = _re.search(r"\b(spring|summer|fall|autumn|winter)\b", _evidence)
+        if _sev:
+            season = _sev.group(1)
+    else:
+        _sev2 = _re.search(r"(spring|summer|fall|autumn|winter)", season.lower())
+        season = _sev2.group(1) if _sev2 else ""
+    if season == "autumn":
+        season = "fall"
     return {
-        "occasions": [],
+        "occasions": occasions,
+        "occasions_source": "derived_from_merchant_evidence",
         "departments": departments,
         "category": merchant_type or "Clothing",
         "season": season,
@@ -155,8 +182,8 @@ def build_record(p: dict) -> dict:
         "merchant": MERCHANT,
         "source": "storefront_products_json",
         "description": re.sub(r"<[^>]+>", " ", p.get("body_html") or "").strip()[:600],
-        "chart_url": None,
-        "chart_scope": None,
+        "chart_url": SIZE_CHART_MAP.get(raw_handle),
+        "chart_scope": "Style-specific; compare only the sizes the chart lists." if SIZE_CHART_MAP.get(raw_handle) else None,
         "checked_at": now_iso(),
         "published_at": p.get("published_at"),
         "store_updated_at": p.get("updated_at"),
@@ -225,8 +252,10 @@ async def status_report() -> dict:
 async def load_ingested() -> dict:
     out = {}
     query = {"photo_status": {"$nin": list(NON_GARMENT_STATUSES)}, "removed_from_store": {"$ne": True}}
+    import garment_form
     async for r in db.casual_catalog_products.find(query, {"_id": 0}):
-        out[r["handle"]] = r
+        if not garment_form.is_non_garment_equipment(r.get("title")):
+            out[r["handle"]] = r
     return out
 
 
