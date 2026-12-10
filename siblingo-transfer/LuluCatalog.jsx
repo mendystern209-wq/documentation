@@ -697,9 +697,12 @@ export default function LuluCatalog() {
   const selectedColorValues = (filters.colors || "").split(",").map(colorChoice).filter((choice) => choice.color);
   const coordinationColorsReady = selectedColorValues.length >= 2;
   return <div data-testid="lulu-catalog">
-    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-      <FindMeTabs />
-      <h1 className="font-heading font-black text-xl md:text-2xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1>
+    <div className="mb-2 flex flex-wrap items-stretch gap-x-4 gap-y-1.5">
+      <div className="flex max-w-72 items-center rounded-xl border border-dashed border-brand/50 bg-white px-3 py-1.5 text-xs text-ink-soft" data-testid="listing-builder-hint"><span><b className="text-ink">{t("Build a boutique listing")}:</b> {t("choose an exact size, press")} <b className="text-ink">{t("Copy for listing")}</b>, {t("then paste it into your draft.")}</span></div>
+      <div className="flex flex-col justify-center gap-1.5">
+        <h1 className="font-heading font-black text-2xl md:text-3xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1>
+        <FindMeTabs />
+      </div>
     </div>
     <div className="mb-4 space-y-3" data-testid="listing-builder">
       <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
