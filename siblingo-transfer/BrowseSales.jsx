@@ -2,6 +2,9 @@ import React, { useEffect, useState } from "react";
 import { Tag, ExternalLink, Search, SlidersHorizontal } from "lucide-react";
 import FindMeTabs from "../components/FindMeTabs";
 import api from "../lib/apiClient";
+import { CatalogSectionTree } from "./LuluCatalog";
+import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, patchSharedShopperFilters } from "../lib/sharedShopperFilters";
+import { useI18n } from "../i18n";
 
 const money = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
@@ -77,8 +80,9 @@ function describeShade(hex) {
   return `${l < 0.34 ? "deep " : l > 0.7 ? "light " : ""}${family}`;
 }
 function RainbowColorPicker({ value, onChange }) {
+  const { t } = useI18n();
   const selected = (value || "").split(",").filter(Boolean);
-  const [hue, setHue] = useState(330);
+  const [hue, setHue] = useState(499);
   const [tone, setTone] = useState(62);
   const [role, setRole] = useState("main");
   const color = shadeFor(hue, tone);
@@ -92,52 +96,94 @@ function RainbowColorPicker({ value, onChange }) {
     onChange([...next, `${nextRole}:${color}`].join(","));
   };
   return <fieldset className="rounded-xl border border-line bg-white p-2 space-y-2" data-testid="sale-rainbow-color-picker">
-    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">choose up to 3 · no color selected means every color is included</span></legend>
+    <legend className="text-xs font-semibold text-ink px-1">{t("Color rainbow")} <span className="font-normal text-ink-soft">{t("choose up to 3 · no color selected means every color is included")}</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="sale-color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="sale-color-rainbow-slider" className="flex-1 h-6 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="sale-color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
-      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
+      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="sale-color-shade-slider" className="w-full h-6 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
+      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="sale-color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">Main color</option><option value="accent">Also in the piece</option></select>
-      <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="sale-color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">Add color</button>
+      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="sale-color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">{t("Main color")}</option><option value="accent">{t("Also in the piece")}</option></select>
+      <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="sale-color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{t("Add color")}</button>
       {selected.map((x) => { const c = colorChoice(x); const shown = c.color.startsWith("#") ? describeShade(c.color) : c.color; return <button type="button" key={x} onClick={() => onChange(selected.filter((y) => y !== x).join(","))} aria-label={`Remove ${c.role} ${shown}`} data-testid={`sale-color-chip-${c.role}-${String(c.color).replace(/[^a-z0-9]+/gi, "-")}`} className="min-h-9 px-3 rounded-full border border-line text-xs font-bold capitalize flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border" style={{ background: c.color }} />{c.role === "main" ? "Main" : "Accent"} {shown} ×</button>; })}
     </div>
   </fieldset>;
 }
 
 const sizeList = (v) => (v || "").split(",").map((x) => x.trim()).filter(Boolean);
+function saleRows(it) {
+  const sale = it.sale || {};
+  const rows = (sale.matching_size_sales?.length ? sale.matching_size_sales : sale.size_sales?.length ? sale.size_sales : [{ current_price: sale.current_price, original_price: sale.original_price, discount_percent: sale.discount_percent }]);
+  return rows.filter((r) => Number(r.current_price) > 0 && Number(r.original_price) > Number(r.current_price));
+}
+function numericRange(values, format) {
+  const unique = [...new Set(values.map(Number).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (!unique.length) return "";
+  if (unique.length === 1) return format(unique[0]);
+  return `${format(unique[0])}–${format(unique[unique.length - 1])}`;
+}
+function percentRange(rows) {
+  const unique = [...new Set(rows.map((r) => Number(r.discount_percent)).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (!unique.length) return "";
+  if (unique.length === 1) return `${unique[0]}%`;
+  return `${unique[0]}–${unique[unique.length - 1]}%`;
+}
+function SalePriceLine({ it }) {
+  const { t } = useI18n();
+  const rows = saleRows(it);
+  const varied = new Set(rows.map((r) => `${r.current_price}:${r.original_price}:${r.discount_percent}`)).size > 1;
+  return <>
+    <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{numericRange(rows.map((r) => r.current_price), money)}</b> <s className="text-ink-soft">{numericRange(rows.map((r) => r.original_price), money)}</s> <span className="ml-1 rounded-full bg-brand text-white px-2 py-0.5 text-xs font-bold">−{percentRange(rows)}</span></p>
+    {varied && <p className="text-[11px] text-ink-soft">{t("Exact price and markdown depend on the exact size.")}</p>}
+  </>;
+}
 function SizePicker({ options, value, onChange }) {
+  const { t } = useI18n();
   const chosen = sizeList(value);
   const [open, setOpen] = useState(false);
   const toggle = (sz) => onChange((chosen.includes(sz) ? chosen.filter((x) => x !== sz) : [...chosen, sz]).join(","));
-  const visible = open ? options : options.slice(0, 12);
+  const visible = open ? options : options.filter((sz, index) => index < 12 || chosen.includes(sz));
   if (!options.length) return null;
   return <fieldset className="space-y-1.5" data-testid="sale-size-picker">
-    <legend className="text-xs font-semibold text-ink">Sale sizes <span className="font-normal text-ink-soft">· choose one or more{chosen.length ? ` · ${chosen.length} selected` : ""}</span></legend>
+    <legend className="text-xs font-semibold text-ink">{t("Sale sizes")} <span className="font-normal text-ink-soft">· choose one or more{chosen.length ? ` · ${chosen.length} selected` : ""}</span></legend>
     <div className="flex flex-wrap gap-1.5">
       {visible.map((sz) => { const on = chosen.includes(sz); return <button type="button" key={sz} onClick={() => toggle(sz)} aria-pressed={on} data-testid={`sale-size-chip-${sz.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} className={`min-h-9 px-3 rounded-full border text-xs font-bold transition-colors ${on ? "bg-brand text-white border-brand" : "bg-white border-line text-ink hover:border-brand/40"}`}>{sz}</button>; })}
       {options.length > 12 && <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="sale-size-picker-more" className="min-h-9 px-3 rounded-full text-xs font-bold text-brand underline">{open ? "Fewer sizes" : `All ${options.length} sizes`}</button>}
-      {chosen.length > 0 && <button type="button" onClick={() => onChange("")} data-testid="sale-size-picker-clear" className="min-h-9 px-2 text-xs underline text-ink-soft">Clear sizes</button>}
+      {chosen.length > 0 && <button type="button" onClick={() => onChange("")} data-testid="sale-size-picker-clear" className="min-h-9 px-2 text-xs underline text-ink-soft">{t("Clear sizes")}</button>}
     </div>
   </fieldset>;
 }
 
-const blank = { q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "" };
+function SaleCard({ it }) {
+  return <li className="rounded-2xl border border-line bg-white p-3 flex flex-col min-w-0" data-testid={`sale-card-${it.id}`}>
+    {it.image_url && <img src={it.image_url} alt={it.title} loading="lazy" className="h-44 w-full object-contain rounded-xl bg-[#fafafa]" />}
+    <p className="mt-2 text-xs text-ink-soft truncate">{it.retailer}{it.category ? ` · ${it.category}` : ""}</p>
+    <p className="font-bold text-ink text-sm leading-snug" data-testid={`sale-title-${it.id}`}>{it.title}</p>
+    <SalePriceLine it={it} />
+    {it.sale.sizes?.length > 0 && <p className="text-xs text-ink-soft" data-testid={`sale-sizes-${it.id}`}>Sale sizes in stock: {it.sale.sizes.join(", ")}</p>}
+    <p className="text-[11px] text-ink-soft mt-1">Verified {when(it.checked_at)} · {it.sale.verified === "store_live_check" ? "store price check" : "official partner catalog"}</p>
+    <a href={it.url} target="_blank" rel="noopener noreferrer sponsored nofollow" className="mt-auto pt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand underline" data-testid={`sale-open-${it.id}`}>Open at {it.retailer} <ExternalLink size={14} aria-hidden="true" /></a>
+  </li>;
+}
+
+const blank = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "percent", colors: "", compare: false };
+const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function BrowseSales() {
+  const { t } = useI18n();
   const [d, setD] = useState(null);
-  const [filters, setFilters] = useState(blank);
+  const [filters, setFilters] = useState(() => ({ ...blank, ...catalogSharedPatch(undefined, "sale") }));
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
   const [page, setPage] = useState(1);
   const update = (key, value) => { setPage(1); setFilters((f) => ({ ...f, [key]: value })); };
 
+  useEffect(() => { patchSharedShopperFilters(catalogSharedSnapshot(filters)); }, [filters]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -149,7 +195,7 @@ export default function BrowseSales() {
     return () => controller.abort();
   }, [filters, page]);
 
-  const facets = d?.facets || { occasions: [], departments: [], categories: [], seasons: [], stores: [], sizes: [] };
+  const facets = d?.facets || { occasions: [], departments: [], categories: [], seasons: [], stores: [], sizes: [], section_tree: [] };
   const selectRow = [["occasion", "Occasion", facets.occasions], ["department", "Shopping for", facets.departments], ["category", "Clothing", facets.categories], ["season", "Season", facets.seasons], ["store", "Store", facets.stores]];
   return (
     <div className="max-w-6xl mx-auto px-4 py-6 sm:py-10" data-testid="browse-sales-page">
@@ -163,18 +209,20 @@ export default function BrowseSales() {
       </div>
 
       {showFilters && <section className="mt-5 rounded-3xl border border-line bg-white p-3 sm:p-4 space-y-3" data-testid="browse-sales-filters">
+        <CatalogSectionTree tree={facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch, department: "" })); setPage(1); }} />
         <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search sales" placeholder="Search a sale, store or clothing type" value={filters.q} onChange={(e) => update("q", e.target.value)} data-testid="browse-sales-search" className={`${field} pl-9`} /></div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-          {selectRow.map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{values?.map((v) => <option key={v} value={v}>{OCCASIONS[v] || v}</option>)}</select></label>)}
+          {selectRow.map(([key, label, values]) => { const publicValues = key === "occasion" ? (values || []).filter((v) => v !== "family_photos") : values; return <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={(e) => update(key, e.target.value)} data-testid={`sale-filter-${key}`} className={`${field} mt-1`}><option value="">All</option>{filters[key] && !publicValues.includes(filters[key]) && <option value={filters[key]}>{filterValueLabel(filters[key])}</option>}{publicValues.map((v) => <option key={v} value={v}>{filterValueLabel(v)}</option>)}</select></label>; })}
           <label className="text-xs font-semibold text-ink">Max price ($)<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={(e) => update("max_price", e.target.value)} data-testid="sale-filter-max-price" /></label>
-          <label className="text-xs font-semibold text-ink">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={(e) => update("sort", e.target.value)} data-testid="browse-sales-sort"><option value="percent">Biggest markdown</option><option value="price">Lowest price</option><option value="name">Name</option></select></label>
+          <label className="text-xs font-semibold text-ink">{t("Sort by")}<select className={`${field} mt-1`} value={filters.sort} onChange={(e) => update("sort", e.target.value)} data-testid="browse-sales-sort"><option value="percent">{t("Biggest markdown")}</option><option value="price">{t("Lowest price")}</option><option value="price_desc">{t("Highest price")}</option><option value="name">{t("Name")}</option></select></label>
         </div>
         <RainbowColorPicker value={filters.colors} onChange={(v) => update("colors", v)} />
         <SizePicker options={facets.sizes || []} value={filters.size} onChange={(v) => update("size", v)} />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={(e) => update("in_stock", e.target.checked)} />Only sizes marked available</label>
-          <p className="text-xs text-ink-soft">No filter or color selected means all verified sale items are shown.</p>
-          <button type="button" onClick={() => { setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">Clear filters</button>
+          <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={(e) => update("in_stock", e.target.checked)} />{t("Only sizes marked available")}</label>
+          <label className="flex items-center gap-2 min-h-9 text-sm font-semibold text-ink" data-testid="sale-filter-compare"><input type="checkbox" checked={filters.compare} onChange={(e) => update("compare", e.target.checked)} />{t("Compare cheapest vs biggest bargain")}</label>
+          <p className="text-xs text-ink-soft">{t("No filter or color selected means all verified sale items are shown.")}</p>
+          <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(blank); setPage(1); }} data-testid="browse-sales-clear-filters" className="min-h-9 px-2 underline text-sm text-ink">{t("Clear filters")}</button>
         </div>
       </section>}
 
@@ -186,25 +234,41 @@ export default function BrowseSales() {
             {d.sources.map((s) => <li key={s.merchant} className="rounded-full border border-line bg-white px-3 py-1" data-testid={`browse-sales-source-${s.merchant.replace(/\W+/g, "-").toLowerCase()}`}><b className="text-ink">{s.merchant}</b> · {s.method}{s.total != null ? ` · ${s.checked}/${s.total} styles checked` : ` · ${s.checked} on sale`}{s.refreshing ? " · check running" : ""} · last {when(s.last_refresh)}</li>)}
           </ul>
           <p className="mt-4 text-sm font-semibold text-ink-soft" data-testid="browse-sales-count">{Number(d.count).toLocaleString()} verified {d.count === 1 ? "sale" : "sales"}{d.pages > 1 ? ` · page ${d.page} of ${d.pages}` : ""}</p>
-          {d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
-          <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
-            {d.items.map((it) => (
-              <li key={`${it.retailer}-${it.id}`} className="rounded-2xl border border-line bg-white p-3 flex flex-col min-w-0" data-testid={`sale-card-${it.id}`}>
-                {it.image_url && <img src={it.image_url} alt={it.title} loading="lazy" className="h-44 w-full object-contain rounded-xl bg-[#fafafa]" />}
-                <p className="mt-2 text-xs text-ink-soft truncate">{it.retailer}{it.category ? ` · ${it.category}` : ""}</p>
-                <p className="font-bold text-ink text-sm leading-snug" data-testid={`sale-title-${it.id}`}>{it.title}</p>
-                <p className="mt-1 text-sm text-ink" data-testid={`sale-price-${it.id}`}><b>{money(it.sale.current_price)}</b> <s className="text-ink-soft">{money(it.sale.original_price)}</s> <span className="ml-1 rounded-full bg-brand text-white px-2 py-0.5 text-xs font-bold">−{it.sale.discount_percent}%</span></p>
-                {it.sale.sizes?.length > 0 && <p className="text-xs text-ink-soft" data-testid={`sale-sizes-${it.id}`}>Sale sizes in stock: {it.sale.sizes.join(", ")}</p>}
-                <p className="text-[11px] text-ink-soft mt-1">Verified {when(it.checked_at)} · {it.sale.verified === "store_live_check" ? "store price check" : "official partner catalog"}</p>
-                <a href={it.url} target="_blank" rel="noopener noreferrer sponsored nofollow" className="mt-auto pt-3 inline-flex items-center gap-1.5 text-sm font-bold text-brand underline" data-testid={`sale-open-${it.id}`}>Open at {it.retailer} <ExternalLink size={14} aria-hidden="true" /></a>
-              </li>
-            ))}
-          </ul>
+          {d.count === 0 && d.color_split?.length >= 2 && d.color_split.some((lane) => lane.total > 0) ? (
+            <section className="mt-4 rounded-3xl border border-line bg-white p-3 sm:p-4" data-testid="browse-sales-color-split">
+              <p className="text-sm font-bold text-ink">No exact sale pieces combine those colors under the current filters. Showing each color separately so you can compare them side by side.</p>
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                {d.color_split.map((lane) => { const label = lane.color?.startsWith("#") ? describeShade(lane.color) : lane.color; return <section key={`${lane.role}-${lane.color}`} className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid={`browse-sales-color-split-${String(lane.color).replace(/[^a-z0-9]+/gi, "-")}`}>
+                  <div className="flex items-center justify-between gap-2 px-1 pb-2"><h2 className="font-heading text-lg font-black capitalize text-ink">{label} sale pieces</h2><span className="text-xs font-bold text-ink-soft">{lane.total} sale{lane.total === 1 ? "" : "s"}</span></div>
+                  {lane.items.length ? <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{lane.items.map((it) => <SaleCard key={`${lane.color}-${it.retailer}-${it.id}`} it={it} />)}</ul> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft">No {label} sale pieces match the other filters.</p>}
+                </section>; })}
+              </div>
+            </section>
+          ) : d.count === 0 && <p className="mt-3 rounded-2xl border border-line bg-white p-6 text-sm text-ink" data-testid="browse-sales-empty">{d.empty_reason}</p>}
+          {filters.compare && d.comparison ? (
+            <section className="mt-4 rounded-3xl border border-line bg-white p-3 sm:p-4" data-testid="browse-sales-bargain-comparison">
+              <p className="text-sm font-bold text-ink">Two different truths side by side: lowest sale price on one side, strongest markdown percentage on the other.</p>
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-cheapest-panel">
+                  <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h2 className="font-heading text-lg font-black text-ink">{t("Cheapest sale prices")}</h2><span className="text-xs font-bold text-ink-soft">{t("lowest current price first")}</span></div>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.cheapest.map((it) => <SaleCard key={`cheap-${it.retailer}-${it.id}`} it={it} />)}</ul>
+                </section>
+                <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="comparison-bargain-panel">
+                  <div className="flex flex-col gap-1 px-1 pb-3 sm:flex-row sm:items-center sm:justify-between"><h2 className="font-heading text-lg font-black text-ink">{t("Biggest bargains")}</h2><span className="text-xs font-bold text-ink-soft">{t("highest markdown percent first")}</span></div>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">{d.comparison.biggest_bargain.map((it) => <SaleCard key={`bargain-${it.retailer}-${it.id}`} it={it} />)}</ul>
+                </section>
+              </div>
+            </section>
+          ) : (
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="browse-sales-grid">
+              {d.items.map((it) => <SaleCard key={`${it.retailer}-${it.id}`} it={it} />)}
+            </ul>
+          )}
           {d.pages > 1 && (
             <nav className="mt-6 flex items-center justify-center gap-3" aria-label="Sale pages" data-testid="browse-sales-pagination">
-              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} data-testid="browse-sales-prev" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">Previous</button>
+              <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} data-testid="browse-sales-prev" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">{t("Previous")}</button>
               <span className="text-sm font-semibold text-ink-soft" data-testid="browse-sales-page-label">Page {d.page} of {d.pages}</span>
-              <button type="button" disabled={page >= d.pages} onClick={() => setPage((p) => Math.min(d.pages, p + 1))} data-testid="browse-sales-next" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">Next</button>
+              <button type="button" disabled={page >= d.pages} onClick={() => setPage((p) => Math.min(d.pages, p + 1))} data-testid="browse-sales-next" className="min-h-10 px-4 rounded-full border border-line bg-white text-sm font-bold disabled:opacity-40">{t("Next")}</button>
             </nav>
           )}
         </>

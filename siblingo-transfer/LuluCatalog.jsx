@@ -1,15 +1,34 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Search, RefreshCw, Ruler, ShoppingBag, Check, Users, ArrowRight, X, ExternalLink } from "lucide-react";
-import api from "../lib/apiClient";
-import LuluFamilyLook, {loadFamilyLook} from "./LuluFamilyLook";
+import { Search, RefreshCw, Ruler, ShoppingBag, Check, Users, ArrowRight, X, ExternalLink, ChevronDown, ChevronRight } from "lucide-react";
+import api, { API } from "../lib/apiClient";
+import LuluFamilyLook, {loadFamilyLook, saveFamilyLook} from "./LuluFamilyLook";
+import FindMeTabs from "../components/FindMeTabs";
 import { ListingBuilderTray, AccessoriesPanel, useBuilder } from "../components/ListingBuilderTray";
 import { addItem, itemFromCatalog } from "../lib/listingBuilder";
 import { OutfitComposition } from "../components/OutfitComposition";
+import { catalogSharedPatch, catalogSharedSnapshot, clearCatalogSharedFilters, patchSharedShopperFilters } from "../lib/sharedShopperFilters";
+import { useI18n } from "../i18n";
 
 const OCCASIONS = { weekday: "Weekday", school: "School", shabbos: "Shabbos", yom_tov: "Yom Tov", at_home: "At home", layering: "Layering" };
 const dollars = n => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n));
+
+function sizeSearchFromAnchor(size) {
+  const raw = String(size || "").trim();
+  if (!raw.includes("/")) return raw;
+  const parts = raw.split("/").map((part) => part.trim()).filter(Boolean);
+  const unit = (parts[parts.length - 1].match(/(?:m|y|t)$/i) || [""])[0];
+  return parts.map((part, index) => (unit && index < parts.length - 1 && /^\d+(?:\.5)?$/.test(part) ? `${part}${unit}` : part)).join(",");
+}
+
+function mainColorEvidence(product) {
+  const pixels = product?.color_details?.pixels || [];
+  const main = pixels.find((pixel) => pixel.role === "main") || [...pixels].sort((a, b) => Number(b.share || 0) - Number(a.share || 0))[0];
+  return main?.family || product?.color || (product?.colors || [])[0] || "";
+}
 const field = "w-full rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
+const CATALOG_FILTER_DEFAULTS = { q: "", occasion: "", department: "", category: "", season: "", lane: "", section_world: "", subcategory: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "", compare: false };
+const filterValueLabel = (v) => OCCASIONS[v] || String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const compactField = "w-full rounded-lg border border-line bg-white px-2 py-1.5 text-sm text-ink focus:ring-2 focus:ring-brand focus:outline-none";
 function hslToHex(h, s, l) {
   h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
@@ -95,9 +114,12 @@ function describeShade(hex) {
   return `${l < 0.34 ? "deep " : l > 0.7 ? "light " : ""}${family}`;
 }
 
+const FAMILY_HEX = { red: "#e11d48", orange: "#f97316", yellow: "#eab308", green: "#16a34a", blue: "#3b82f6", navy: "#16264e", purple: "#8b5cf6", pink: "#ec4899", cream: "#f5e7c6", beige: "#d6c2a0", white: "#ffffff", gray: "#9ca3af", black: "#111827", brown: "#92400e" };
+
 function RainbowColorPicker({ value, onChange }) {
+  const { t } = useI18n();
   const selected = (value || "").split(",").filter(Boolean);
-  const [hue, setHue] = useState(330);
+  const [hue, setHue] = useState(499);
   const [tone, setTone] = useState(62);
   const [role, setRole] = useState("main");
   const color = shadeFor(hue, tone);
@@ -112,22 +134,22 @@ function RainbowColorPicker({ value, onChange }) {
   };
   const chipLabel = (hex) => hex.startsWith("#") ? describeShade(hex) : hex;
   return <fieldset className="rounded-xl border border-line bg-white p-2 space-y-2" data-testid="rainbow-color-picker">
-    <legend className="text-xs font-semibold text-ink px-1">Color rainbow <span className="font-normal text-ink-soft">first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3</span></legend>
+    <legend className="text-xs font-semibold text-ink px-1">{t("Color rainbow")} <span className="font-normal text-ink-soft">{t("first choose any color or neutral, then slide the same color deeper or lighter · choose up to 3")}</span></legend>
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="flex-1 h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
         <span className="min-w-28 text-sm font-bold capitalize flex items-center gap-1.5" data-testid="color-current"><span className="h-5 w-5 rounded-full border border-line inline-block shadow-inner" style={{ background: color }} />{label}</span>
       </div>
-      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
-      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
-      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
+      <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span><span className="text-right">{t("Brown · navy · black · gray · cream/white")}</span></div>
+      <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-3 rounded-full appearance-none siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
+      <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">Main color</option><option value="accent">Also in the piece</option></select>
-      <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">Add color</button>
+      <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Color role" data-testid="color-role" className="h-9 rounded-full border border-line px-3 text-xs font-bold bg-white"><option value="main">{t("Main color")}</option><option value="accent">{t("Also in the piece")}</option></select>
+      <button type="button" onClick={add} disabled={hasColor(color) || selected.length >= 3} data-testid="color-add" className="min-h-9 px-3 rounded-full bg-brand text-white text-xs font-bold disabled:opacity-40">{t("Add color")}</button>
       {selected.map((x) => { const c = colorChoice(x); const shown = chipLabel(c.color); return <button type="button" key={x} onClick={() => onChange(selected.filter((y) => y !== x).join(","))} aria-label={`Remove ${c.role} ${shown}`} data-testid={`color-chip-${c.role}-${String(c.color).replace(/[^a-z0-9]+/gi, "-")}`} className="min-h-9 px-3 rounded-full border border-line text-xs font-bold capitalize flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border" style={{ background: c.color }} />{c.role === "main" ? "Main" : "Accent"} {shown} ×</button>; })}
     </div>
-    <p className="text-[11px] text-ink-soft">Exact shades use product-image color evidence when available; merchant color words remain supporting evidence.</p>
+    <p className="text-[11px] text-ink-soft">{t("Exact shades use product-image color evidence when available; merchant color words remain supporting evidence.")}</p>
   </fieldset>;
 }
 
@@ -137,25 +159,26 @@ function loadCopyTray() {
   try { const raw = JSON.parse(localStorage.getItem(COPY_TRAY_KEY) || "[]"); return Array.isArray(raw) ? raw.filter((x) => x?.key && x?.product?.canonical_url && x?.variant) : []; } catch { return []; }
 }
 function copyTrayProduct(product, variant) {
-  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, departments: product.departments || [], gender: product.gender || "", variants: [variant] };
+  return { handle: product.handle, title: product.title, retailer: product.retailer, canonical_url: product.canonical_url, image_url: product.image_url, category: product.category, merchant_category: product.merchant_category || "", clothing_type: product.clothing_type || "", departments: product.departments || [], gender: product.gender || "", color: product.color || "", colors: product.colors || [], color_details: product.color_details || null, external_partner: Boolean(product.external_partner), affiliate_url: product.affiliate_url || "", affiliate_url_by_size: product.affiliate_url_by_size || null, variants: [variant] };
 }
 
 
 // Multi-select exact merchant sizes (ORed). No conversion between brands or labels — only sizes the catalog actually lists.
 export function SizePicker({ options, value, onChange }) {
+  const { t } = useI18n();
   const chosen = sizeList(value);
   const [open, setOpen] = useState(false);
   const toggle = (sz) => onChange((chosen.includes(sz) ? chosen.filter((x) => x !== sz) : [...chosen, sz]).join(","));
   const visible = open ? options : options.slice(0, 14);
   return (
     <fieldset className="space-y-1.5" data-testid="catalog-size-picker">
-      <legend className="text-xs font-semibold text-ink">Sizes <span className="font-normal text-ink-soft">· choose one or more{chosen.length ? ` · ${chosen.length} selected` : ""}</span></legend>
+      <legend className="text-xs font-semibold text-ink">{t("Sizes")} <span className="font-normal text-ink-soft">· choose one or more{chosen.length ? ` · ${chosen.length} selected` : ""}</span></legend>
       <div className="flex flex-wrap gap-1.5">
         {visible.map((sz) => { const on = chosen.includes(sz); return (
           <button type="button" key={sz} onClick={() => toggle(sz)} aria-pressed={on} data-testid={`size-chip-${sz.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`} className={`min-h-9 px-3 rounded-full border text-xs font-bold transition-colors ${on ? "bg-brand text-white border-brand" : "bg-white border-line text-ink hover:border-brand/40"}`}>{sz}</button>
         ); })}
         {options.length > 14 && <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="size-picker-more" className="min-h-9 px-3 rounded-full text-xs font-bold text-brand underline">{open ? "Fewer sizes" : `All ${options.length} sizes`}</button>}
-        {chosen.length > 0 && <button type="button" onClick={() => onChange("")} data-testid="size-picker-clear" className="min-h-9 px-2 text-xs underline text-ink-soft">Clear sizes</button>}
+        {chosen.length > 0 && <button type="button" onClick={() => onChange("")} data-testid="size-picker-clear" className="min-h-9 px-2 text-xs underline text-ink-soft">{t("Clear sizes")}</button>}
       </div>
     </fieldset>
   );
@@ -245,6 +268,7 @@ function buildColorProposal(products, accessories, accentHex, department, prefer
 }
 
 function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, department, onClose, onAdd }) {
+  const { t } = useI18n();
   const [state, setState] = useState({ loading: true, pieces: [], choices: {}, error: "", accessoryMatches: 0 });
   useEffect(() => {
     const controller = new AbortController();
@@ -265,7 +289,7 @@ function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, depart
   return <div className="fixed inset-0 z-[82] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label="Create color coordination" data-testid="color-coordination-modal" onClick={onClose}>
     <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-5 py-3 backdrop-blur">
-        <div><p className="text-xs font-black uppercase tracking-wider text-brand">Color coordination</p><h2 className="font-heading text-xl font-black text-ink capitalize">{mainLabel} outfit · {accentLabel} finishing pieces</h2></div>
+        <div><p className="text-xs font-black uppercase tracking-wider text-brand">{t("Color coordination")}</p><h2 className="font-heading text-xl font-black text-ink capitalize">{state.loading || state.accessoryMatches > 0 ? `${mainLabel} outfit · ${accentLabel} finishing pieces` : `${mainLabel} outfit`}</h2></div>
         <button type="button" onClick={onClose} aria-label="Close color coordination" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink"><X size={19} /></button>
       </div>
       <div className="space-y-4 p-5">
@@ -285,14 +309,14 @@ function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, depart
                 </div>
                 <button type="button" onClick={() => removePiece(piece.key)} aria-label={`Remove ${product.title || product.name}`} className="h-8 w-8 rounded-full border border-line text-ink-muted"><X size={14} className="mx-auto" /></button>
               </div>
-              {piece.source === "catalog" ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{(product.variants || []).map((v) => <option key={v.id} value={v.id} disabled={v.available === false}>{v.size} · {dollars(v.price)}{v.available === false ? " · not available" : ""}</option>)}</select></label>
-              : (product.sizes || []).length > 1 ? <label className="mt-2 block text-xs font-bold text-ink-soft">Exact merchant size<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">Choose exact size</option>{product.sizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label> : <p className="mt-2 text-xs font-semibold text-ink-soft">One size</p>}
+              {piece.source === "catalog" ? <label className="mt-2 block text-xs font-bold text-ink-soft">{t("Exact merchant size")}<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">{t("Choose exact size")}</option>{(product.variants || []).map((v) => <option key={v.id} value={v.id} disabled={v.available === false}>{v.size} · {dollars(v.price)}{v.available === false ? " · not available" : ""}</option>)}</select></label>
+              : (product.sizes || []).length > 1 ? <label className="mt-2 block text-xs font-bold text-ink-soft">{t("Exact merchant size")}<select value={choice || ""} onChange={(e) => setChoice(piece.key, e.target.value)} data-testid={`coordination-size-${piece.key}`} className="mt-1 h-10 w-full rounded-xl border border-line bg-white px-3 text-sm text-ink"><option value="">{t("Choose exact size")}</option>{product.sizes.map((size) => <option key={size} value={size}>{size}</option>)}</select></label> : <p className="mt-2 text-xs font-semibold text-ink-soft">{t("One size")}</p>}
             </article>); })}
         </div>}
         {!state.loading && state.pieces.some((piece) => piece.source === "clothing") && state.accessoryMatches === 0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">No approved finishing piece matched the second color exactly. The clothing coordination can still be added, and you can choose finishing pieces manually.</p>}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
           <p className="text-xs text-ink-soft">Nothing is published automatically. The builder saves as your styling-studio draft, then you review and submit it.</p>
-          <button type="button" disabled={!readyPieces.length} onClick={() => onAdd(readyPieces.map((piece) => ({ ...piece, choice: state.choices[piece.key] })))} data-testid="add-color-coordination" className="min-h-11 rounded-full bg-brand px-5 text-sm font-black text-white disabled:opacity-40">Add coordination to styling draft</button>
+          <button type="button" disabled={!readyPieces.length} onClick={() => onAdd(readyPieces.map((piece) => ({ ...piece, choice: state.choices[piece.key] })))} data-testid="add-color-coordination" className="min-h-11 rounded-full bg-brand px-5 text-sm font-black text-white disabled:opacity-40">{t("Add coordination to styling draft")}</button>
         </div>
       </div>
     </div>
@@ -300,6 +324,7 @@ function ColorCoordinationModal({ mainColor, accentColor, preferredSizes, depart
 }
 
 function ProductDetailsModal({ product, onClose }) {
+  const { t } = useI18n();
   const [zoomed, setZoomed] = useState(false);
   const rows = product.variants || [];
   useEffect(() => {
@@ -311,14 +336,14 @@ function ProductDetailsModal({ product, onClose }) {
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-ink/45 p-3" role="dialog" aria-modal="true" aria-label={`${product.title} details`} data-testid={`product-details-${product.handle}`} onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-3xl bg-white shadow-lift" onClick={(e) => e.stopPropagation()}>
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-white/95 px-5 py-3 backdrop-blur">
-          <div className="min-w-0"><p className="text-xs font-black uppercase tracking-wider text-brand">Product details</p><h2 className="truncate font-heading text-xl font-black text-ink">{product.title}</h2></div>
+          <div className="min-w-0"><p className="text-xs font-black uppercase tracking-wider text-brand">{t("Product details")}</p><h2 className="truncate font-heading text-xl font-black text-ink">{product.title}</h2></div>
           <button type="button" onClick={onClose} aria-label="Close product details" data-testid="product-details-close" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink"><X size={19} /></button>
         </div>
         <div className="grid gap-5 p-5 md:grid-cols-[minmax(260px,0.9fr)_minmax(0,1.1fr)]">
           <div>
             <button type="button" onClick={() => setZoomed((v) => !v)} data-testid="product-image-zoom" className="block w-full rounded-2xl border border-line bg-[#fafafa] p-3 text-center" aria-label={zoomed ? "Zoom product image out" : "Zoom product image in"}>
               <div className="max-h-[62vh] overflow-auto">
-                {product.image_url ? <img src={product.image_url} alt={product.title} className={`mx-auto object-contain transition-transform ${zoomed ? "max-w-none scale-150 origin-top" : "max-h-[58vh] w-full"}`} /> : <div className="flex min-h-52 items-center justify-center px-8 text-center text-sm font-bold text-ink-soft">No product-only image available for this item.</div>}
+                {product.image_url ? <img src={product.image_url} alt={product.title} className={`mx-auto object-contain transition-transform ${zoomed ? "max-w-none scale-150 origin-top" : "max-h-[58vh] w-full"}`} /> : <div className="flex min-h-52 items-center justify-center px-8 text-center text-sm font-bold text-ink-soft">{t("No product-only image available for this item.")}</div>}
               </div>
               <span className="mt-2 inline-block rounded-full bg-cream px-3 py-1 text-xs font-bold text-ink-soft">{zoomed ? "Press to zoom out" : "Press image to zoom in"}</span>
             </button>
@@ -329,21 +354,21 @@ function ProductDetailsModal({ product, onClose }) {
               {[product.retailer, ...(product.departments || []), product.category, ...(product.occasions || []).map((o) => OCCASIONS[o] || o), product.season].filter(Boolean).map((x, i) => <span key={`${x}-${i}`} className="rounded-full bg-cream px-2.5 py-1">{x}</span>)}
             </div>
             <section className="rounded-2xl border border-line p-4">
-              <h3 className="font-heading font-black text-ink">Material, care and merchant description</h3>
+              <h3 className="font-heading font-black text-ink">{t("Material, care and merchant description")}</h3>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink-soft" data-testid="product-description">{product.description || "The merchant did not provide a description for this product."}</p>
             </section>
             <section className="rounded-2xl border border-line p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">Exact merchant sizes</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">No verified size chart attached.</span>}</div>
-              {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-heading font-black text-ink">{t("Exact merchant sizes")}</h3>{product.chart_url ? <a href={product.chart_url} target="_blank" rel="noreferrer" data-testid="product-size-chart-link" className="inline-flex items-center gap-1 rounded-full border border-line px-3 py-1.5 text-xs font-bold text-brand"><Ruler size={13} /> Open size chart</a> : <span className="text-xs font-semibold text-ink-muted" data-testid="product-no-size-chart">{t("No verified size chart attached.")}</span>}</div>
+              {product.chart_scope && <p className="mt-1 text-xs text-ink-soft">{product.chart_scope}</p>}{product.external_partner && <p className="mt-1 text-xs font-semibold text-ink-soft" data-testid="partner-catalog-evidence">Latest partner catalog evidence from {product.retailer}; final price and stock are confirmed by the retailer.</p>}
               <div className="mt-3 max-h-64 overflow-auto rounded-xl border border-line" data-testid="product-size-table">
                 <table className="w-full text-sm">
-                  <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">Size</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th></tr></thead>
-                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">The merchant does not provide exact size rows for this item.</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? "Available when last checked" : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
+                  <thead className="bg-cream text-left text-xs uppercase tracking-wide text-ink-muted"><tr><th className="px-3 py-2">{t("Size")}</th><th className="px-3 py-2">{t("Price")}</th><th className="px-3 py-2">{t("Status")}</th></tr></thead>
+                  <tbody>{rows.length === 0 && <tr><td colSpan="3" className="px-3 py-4 text-sm text-ink-soft">{t("The merchant does not provide exact size rows for this item.")}</td></tr>}{rows.map((v) => <tr key={v.id} className="border-t border-line"><td className="px-3 py-2 font-bold text-ink">{v.size || v.options?.map((o) => o.value).join(" / ")}</td><td className="px-3 py-2">{dollars(v.price)}</td><td className={`px-3 py-2 font-semibold ${v.available === false ? "text-red-700" : "text-ink-soft"}`}>{v.available === true ? (product.external_partner ? "Available in the latest partner catalog" : "Available when last checked") : v.available === false ? "Not available" : "Check availability"}</td></tr>)}</tbody>
                 </table>
               </div>
               <p className="mt-2 text-xs text-ink-soft">The retailer confirms final price, stock, tax and shipping at checkout. Parents choose the final size.</p>
             </section>
-            {product.color_details?.pixels?.length > 0 && <section className="rounded-2xl border border-line p-4"><h3 className="font-heading font-black text-ink">Observed colors</h3><div className="mt-2 flex flex-wrap gap-2">{product.color_details.pixels.map((pix) => <span key={pix.hex} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-bold text-ink-soft"><span className="h-3.5 w-3.5 rounded-full border" style={{ background: pix.hex }} />{pix.role} {pix.family}</span>)}</div></section>}
+            {product.color_details?.pixels?.length > 0 && <section className="rounded-2xl border border-line p-4"><h3 className="font-heading font-black text-ink">{t("Observed colors")}</h3><div className="mt-2 flex flex-wrap gap-2">{product.color_details.pixels.map((pix) => <span key={pix.hex} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-xs font-bold text-ink-soft"><span className="h-3.5 w-3.5 rounded-full border" style={{ background: pix.hex }} />{pix.role} {pix.family}</span>)}</div></section>}
           </div>
         </div>
       </div>
@@ -351,7 +376,22 @@ function ProductDetailsModal({ product, onClose }) {
   );
 }
 
+function ColorDots({ product }) {
+  const entries = (product.color_variants || []).filter((v) => v && v.color);
+  if (entries.length < 2) return null;
+  return <div className="flex flex-wrap items-center gap-1" data-testid={`color-dots-${product.handle}`}>
+    {entries.slice(0, 9).map((v) => {
+      const hex = FAMILY_HEX[v.color] || "#b6b6b6";
+      const label = `${v.color}${v.handle === product.handle ? "" : ` — view in ${v.color}`}`;
+      if (v.handle === product.handle) return <span key={v.handle} title={v.color} aria-label={`this color: ${v.color}`} className="h-3.5 w-3.5 rounded-full border-2 border-ink/70" style={{ background: hex }} />;
+      return <Link key={v.handle} to={`/catalog?q=${encodeURIComponent(v.handle)}`} title={`also comes in ${v.color}`} aria-label={label} data-testid={`color-dot-${product.handle}-${String(v.color).replace(/[^a-z0-9]+/gi, "-")}`} className="h-3.5 w-3.5 rounded-full border border-line shadow-inner transition-transform hover:scale-125" style={{ background: hex }} />;
+    })}
+    <span className="text-[10px] font-semibold text-ink-soft">{entries.length} colors</span>
+  </div>;
+}
+
 function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyForListing, targetLabel }) {
+  const { t } = useI18n();
   const [p, setP] = useState(item);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
@@ -363,6 +403,15 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   useEffect(() => { setP(item); setCheckedVariant(""); }, [item]);
   const variant = p.variants.find(v => v.id === selected);
   const shoppingReady = p.shopping_ready !== false;
+  const noPurchasableSizes = p.variants.length > 0 && p.in_stock === false;
+  const exactMatchedVariants = p.variants.filter((v) => (p.matching_sizes || []).includes(v.size));
+  const exactMatchUnavailable = exactMatchedVariants.length > 0 && !exactMatchedVariants.some((v) => v.available === true);
+  const exactMatchNeedsCheck = exactMatchUnavailable && exactMatchedVariants.some((v) => v.available === null);
+  const exactMatchBadge = exactMatchUnavailable ? (exactMatchNeedsCheck ? "Selected size needs availability check" : "Selected size not currently available") : "";
+  const availabilityBadge = exactMatchBadge || (noPurchasableSizes ? "No sizes currently available" : !shoppingReady ? "Merchant details incomplete" : "");
+  const externalPartner = Boolean(p.external_partner);
+  const selectedSizeUnavailable = variant?.available === false;
+  const cartActionUnavailable = noPurchasableSizes || selectedSizeUnavailable;
   const availabilityCheckable = shoppingReady && p.availability_checkable !== false;
   const limitation = p.unavailable_reason || `${p.retailer || "The merchant"} does not provide enough exact product information for Siblingo to check this item.`;
   async function verify() {
@@ -385,36 +434,38 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   return <article className="rounded-2xl border border-line bg-white overflow-hidden flex flex-col" data-testid={`lulu-product-${p.handle}`}>
     <div className="relative h-36 md:h-40 bg-[#fafafa] p-2">
       <button type="button" onClick={() => setDetailsOpen(true)} aria-label={`Open details for ${p.title}`} data-testid={`open-product-details-${p.handle}`} className="block h-full w-full cursor-zoom-in">
-        {p.image_url ? <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="flex h-full w-full items-center justify-center px-4 text-center text-xs font-bold text-ink-soft">No product-only image</span>}
+        {p.image_url ? <img src={p.image_url} alt={p.title} loading="lazy" className="w-full h-full object-contain" onError={e => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="flex h-full w-full items-center justify-center px-4 text-center text-xs font-bold text-ink-soft">{t("No product-only image")}</span>}
       </button>
-      <button onClick={() => toggleSaved(p.handle)} aria-pressed={saved} aria-label={`${saved ? "Remove" : "Save"} ${p.title}`} className={`absolute top-2 right-2 rounded-full min-h-8 px-2 text-xs font-bold border shadow-sm ${saved ? "bg-brand text-white border-brand" : "bg-white text-ink border-line"}`}>{saved ? <><Check size={13} className="inline mr-1" />Saved</> : "Save"}</button>
+      <button onClick={() => toggleSaved(p.handle)} aria-pressed={saved} aria-label={`${saved ? "Remove" : "Save"} ${p.title}`} className={`absolute top-2 right-2 rounded-full min-h-8 px-2 text-xs font-bold border shadow-sm ${saved ? "bg-brand text-white border-brand" : "bg-white text-ink border-line"}`}>{saved ? <><Check size={13} className="inline mr-1" />{t("Saved")}</> : t("Save")}</button>
     </div>
     <div className="p-3 flex flex-col flex-1 gap-2">
-      <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<button type="button" onClick={() => setDetailsOpen(true)} className="text-left" data-testid={`open-product-title-${p.handle}`}><h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2 underline decoration-transparent hover:decoration-brand">{p.title}</h2></button></div>
-      {!shoppingReady && <p className="inline-flex w-fit rounded-full bg-cream px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-ink-soft" data-testid={`not-available-badge-${p.handle}`}>Not available</p>}
-      <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : p.matching_price != null ? `From ${dollars(p.matching_price)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
+      <div>{(departments.length > 0 || p.retailer) && <p className="text-[11px] text-ink-soft" data-testid={`catalog-card-meta-${p.handle}`}>{[...departments, p.retailer].filter(Boolean).join(" · ")}</p>}<button type="button" onClick={() => setDetailsOpen(true)} className="text-left min-h-9 w-full" data-testid={`open-product-title-${p.handle}`}><h2 className="font-heading font-extrabold text-sm leading-snug text-ink mt-0.5 line-clamp-2 underline decoration-transparent hover:decoration-brand">{p.title}</h2></button></div>
+      <ColorDots product={p} />
+      {availabilityBadge && <p className="inline-flex w-fit rounded-full bg-cream px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-ink-soft" data-testid={`not-available-badge-${p.handle}`}>{availabilityBadge}</p>}
+      <p className="text-sm font-bold text-ink">{variant ? dollars(variant.price) : exactMatchNeedsCheck ? "Exact size needs availability check" : exactMatchUnavailable ? "Exact size currently unavailable" : p.comparison_price != null ? `From ${dollars(p.comparison_price)}` : p.matching_price != null ? `From ${dollars(p.matching_price)}` : noPurchasableSizes && p.price_from != null ? `Last listed from ${dollars(p.price_from)}` : p.price_from != null ? `From ${dollars(p.price_from)}` : "Currently unavailable"}</p>
+      {p.comparison_show_bargain && p.comparison_discount_percent != null && <p className="-mt-1 text-[11px] font-black uppercase tracking-wide text-brand" data-testid={`catalog-card-bargain-${p.handle}`}>Best available markdown {p.comparison_discount_percent}% · was {dollars(p.comparison_original_price)}</p>}
       <div className="flex gap-1.5 items-center">
-        <label className="sr-only" htmlFor={`size-${p.handle}`}>Choose the exact size</label>
+        <label className="sr-only" htmlFor={`size-${p.handle}`}>{t("Choose the exact size")}</label>
         <select id={`size-${p.handle}`} value={selected} disabled={!p.variants.length} onChange={e => { setSelected(e.target.value); setCheckedVariant(""); setError(""); }} className={`${compactField} min-w-0 flex-1 disabled:bg-cream disabled:text-ink-muted`} aria-label={`Size for ${p.title}`}>
-          <option value="">{p.variants.length ? "Size" : "No exact size provided"}</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${shoppingReady && v.available === false ? " · Not available" : shoppingReady && v.available === null ? " · Check" : ""}`}</option>)}
+          <option value="">{p.variants.length ? t("Size") : t("No exact size provided")}</option>{p.variants.map(v => <option key={v.id} value={v.id}>{`${v.size || v.options.map(o => o.value).join(" / ")} · ${dollars(v.price)}${shoppingReady && v.available === false ? " · Not available" : shoppingReady && v.available === null ? " · Check" : ""}`}</option>)}
         </select>
-        {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />Guide</a>}
+        {p.chart_url?.includes("/pages/size-chart") && <a href={p.chart_url} target="_blank" rel="noreferrer" title="Size guide — charts are references; you choose the final size" className="shrink-0 min-h-8 px-2 rounded-lg border border-line text-brand font-bold text-xs inline-flex items-center gap-1"><Ruler size={13} />{t("Guide")}</a>}
       </div>
-      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? "This size is available." : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent(p.retailer || "Lulu Kids Clothing")}`}>Find this size at other stores</Link></>}</p>}
+      {checkedVariant === selected && variant && <p role="status" className={`text-xs font-semibold ${variant.available === false ? "text-red-700" : "text-ink-soft"}`}>{variant.available === true ? (externalPartner ? "This size was available in the latest partner catalog." : "This size is available.") : variant.available === false ? "This size is not available." : "Availability could not be confirmed."}{variant.available === false && <> <Link className="underline" to={`/find-item?q=${encodeURIComponent(p.title)}&size=${encodeURIComponent(variant.size)}&exclude_retailer=${encodeURIComponent(p.retailer || "Lulu Kids Clothing")}`}>{t("Find this size at other stores")}</Link></>}</p>}
       <div className="mt-auto pt-1 space-y-1.5">
         <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before adding it."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add to cart: ${p.title} for ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Add to cart</button>
+          {!externalPartner ? <button type="button" disabled={busy || cartActionUnavailable} aria-disabled={!shoppingReady || cartActionUnavailable} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can add it to your cart."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before adding it."); setNotice(""); return; } const msg=addToLook(p,variant); setNotice(msg || "Added to your cart."); setError(""); }} aria-label={`Add to cart: ${p.title} for ${targetLabel || "family cart"}`} data-testid={`add-family-look-${p.handle}`} className={`min-h-9 rounded-full bg-brand text-white py-1.5 text-sm font-bold disabled:opacity-40 ${!shoppingReady || cartActionUnavailable ? "opacity-45" : ""}`}>{t("Add to cart")}</button> : variant?.affiliate_url && variant.available === true ? <a href={`${API}/partner-click/${encodeURIComponent(p.handle)}?size=${encodeURIComponent(variant.size || "")}&surface=catalog`} target="_blank" rel="noreferrer" data-testid={`open-exact-partner-item-${p.handle}`} className="min-h-9 rounded-full bg-brand py-1.5 text-center text-sm font-bold leading-6 text-white">{t("Open exact item")}</a> : variant?.available === false ? <span className="min-h-9 rounded-full border border-line py-1.5 text-center text-sm font-bold leading-6 text-ink-muted">{t("Not available")}</span> : variant ? <span className="min-h-9 rounded-full border border-line py-1.5 text-center text-sm font-bold leading-6 text-ink-muted">{t("Availability not confirmed")}</span> : <span className="min-h-9 rounded-full border border-line py-1.5 text-center text-sm font-bold leading-6 text-ink-muted">{t("Choose a size")}</span>}
           <button onClick={verify} disabled={busy} className="min-h-9 py-1.5 rounded-full border border-brand text-brand text-sm font-bold disabled:opacity-40 inline-flex justify-center items-center gap-1"><RefreshCw size={13} className={busy ? "animate-spin" : ""} />{busy ? "Checking…" : "Check"}</button>
         </div>
-        <button disabled={busy} aria-disabled={!shoppingReady} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before copying it."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy for listing: ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`copy-listing-${p.handle}`} className={`w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40 ${!shoppingReady ? "opacity-45" : ""}`}>Copy for listing</button>
-        {shoppingEnabled && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">Continue to store</button>}
+        <button disabled={busy || cartActionUnavailable} aria-disabled={!shoppingReady || cartActionUnavailable} onClick={()=>{ if (!shoppingReady) { setUnavailableOpen(true); return; } if (!variant) { setError("Choose a size so we can copy it for your boutique listing."); setNotice(""); return; } if (variant.available === false) { setError("This exact size is not available at the store right now."); setNotice(""); return; } if (variant.available !== true) { setError("Press Check first so we can verify this exact size before copying it."); setNotice(""); return; } const r=copyForListing(p,variant); if (r?.ok) { setNotice(r.reason); setError(""); } else { setError(r?.reason || "Could not copy this item."); setNotice(""); } }} aria-label={`Copy for listing: ${p.title}${variant ? ` size ${variant.size}` : ""}`} data-testid={`copy-listing-${p.handle}`} className={`w-full min-h-8 rounded-full border border-line bg-white text-xs font-bold text-ink-soft hover:border-brand/40 hover:text-brand disabled:opacity-40 ${!shoppingReady || cartActionUnavailable ? "opacity-45" : ""}`}>{t("Copy for listing")}</button>
+        {shoppingEnabled && !externalPartner && <button onClick={shop} disabled={!selected || variant?.available !== true || checkedVariant !== selected || busy} className="w-full min-h-9 py-1.5 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">{t("Continue to store")}</button>}
         {notice && !error && <p role="status" className="text-success text-xs font-semibold" data-testid={`catalog-card-notice-${p.handle}`}>{notice}</p>}
         {error && <p role="alert" className="text-red-700 text-xs" data-testid={`catalog-card-action-message-${p.handle}`}>{error}</p>}
       </div>
     </div>
     {unavailableOpen && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-ink/45 p-4" role="dialog" aria-modal="true" aria-label={`${p.title} availability information`} onClick={() => setUnavailableOpen(false)}>
       <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-lift" onClick={(e) => e.stopPropagation()} data-testid={`unavailable-popup-${p.handle}`}>
-        <h3 className="font-heading text-lg font-black text-ink">Not available</h3>
+        <h3 className="font-heading text-lg font-black text-ink">{t("Not available")}</h3>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">{limitation}</p>
         <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.canonical_url} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at {p.retailer || "the store"}</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
       </div>
@@ -424,19 +475,68 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
 }
 
 // One consistent count: rows the store has withdrawn are excluded; incomplete current-catalog rows remain visible only as clearly unavailable entries.
-export function countLabel(d) {
-  if (!d) return "0 styles";
+export function countLabel(d, t = (s) => s) {
+  if (!d) return `0 ${t("styles")}`;
   const listed = d.listed_total ?? d.catalog_total ?? 0;
-  const base = d.total === listed ? `${listed} ${listed === 1 ? "style" : "styles"} in the catalog` : `${d.total} of ${listed} styles match your filters`;
-  const incomplete = d.incomplete_total ? ` · ${d.incomplete_total} shown as not available` : "";
-  return (d.removed_at_store ? `${base} · ${d.removed_at_store} no longer sold by the store (not shown)` : base) + incomplete;
+  const base = d.total === listed
+    ? `${listed} ${listed === 1 ? t("style in the catalog") : t("styles in the catalog")}`
+    : `${d.total} ${t("of")} ${listed} ${t("styles match your filters")}`;
+  const incomplete = d.incomplete_total ? ` · ${d.incomplete_total} ${t("being confirmed with the store")}` : "";
+  return (d.removed_at_store ? `${base} · ${d.removed_at_store} ${t("no longer sold by the store (not shown)")}` : base) + incomplete;
+}
+
+export function CatalogSectionTree({ tree, selected, onSelect }) {
+  const { t } = useI18n();
+  const [openLane, setOpenLane] = useState(selected.lane || "");
+  const [openWorld, setOpenWorld] = useState(selected.section_world || "");
+  useEffect(() => { setOpenLane(selected.lane || ""); setOpenWorld(selected.section_world || ""); }, [selected.lane, selected.section_world]);
+  if (!tree?.length) return null;
+  const choose = (lane, world = "", subcategory = "") => {
+    onSelect({ lane, section_world: world, subcategory });
+    setOpenLane(lane); setOpenWorld(world);
+  };
+  const laneLabel = (label) => label === "Kids" ? t("Boys/Girls") : t(label);
+  return <section className="rounded-2xl border border-line bg-cream/70 p-2.5" aria-label="Catalog sections" data-testid="catalog-section-tree">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+      <p className="text-xs font-black uppercase tracking-wide text-brand">{t("Browse sections")}</p>
+      {(selected.lane || selected.section_world || selected.subcategory) && <button type="button" onClick={() => choose("")} className="min-h-8 px-2 text-xs font-bold text-ink underline" data-testid="clear-catalog-section">{t("Clear section")}</button>}
+    </div>
+    <div className="flex gap-1.5 overflow-x-auto pb-2">
+      {tree.map((lane) => {
+        const active = selected.lane === lane.id;
+        const open = openLane === lane.id;
+        return <button key={lane.id} type="button" aria-expanded={open} aria-pressed={active} onClick={() => { if (active) { choose(""); } else { choose(lane.id); setOpenLane(open ? "" : lane.id); } }} data-testid={`catalog-lane-${lane.id}`} className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-black ${active ? "border-brand bg-brand text-white" : "border-line bg-white text-ink"}`}>
+          {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}{laneLabel(lane.label)}
+        </button>;
+      })}
+    </div>
+    {openLane && tree.filter((lane) => lane.id === openLane).map((lane) => <div key={lane.id} className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2" data-testid={`catalog-lane-panel-${lane.id}`}>
+      {lane.children.map((world) => {
+        const activeWorld = selected.section_world === world.id && selected.lane === lane.id;
+        const open = openWorld === world.id;
+        return <div key={world.id} className="contents">
+          <button type="button" aria-expanded={open} aria-pressed={activeWorld} onClick={() => { if (activeWorld) { choose(lane.id); setOpenWorld(""); } else { choose(lane.id, world.id); setOpenWorld(open ? "" : world.id); } }} data-testid={`catalog-world-${lane.id}-${world.id}`} className={`flex min-h-9 items-center justify-between gap-1.5 rounded-full border px-3 text-left text-sm font-black ${activeWorld ? "border-brand bg-blush text-brand" : "border-line bg-white text-ink"}`}>
+            <span>{t(world.label)}</span><span className="flex items-center gap-1 text-xs text-ink-soft">{open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}</span>
+          </button>
+          {open && <div className="flex w-full flex-wrap gap-1.5 px-2 pb-1 pt-1" data-testid={`catalog-subsections-${lane.id}-${world.id}`}>
+            {world.children.map((sub) => {
+              const activeSub = activeWorld && selected.subcategory === sub.id;
+              return <button key={sub.id} type="button" aria-pressed={activeSub} onClick={() => choose(lane.id, world.id, activeSub ? "" : sub.id)} data-testid={`catalog-subsection-${lane.id}-${world.id}-${sub.id}`} className={`min-h-8 rounded-full border px-3 text-xs font-bold ${activeSub ? "border-brand bg-brand text-white" : "border-line bg-white text-ink-soft"}`}>{t(sub.label)}</button>;
+            })}
+          </div>}
+        </div>;
+      })}
+    </div>)}
+  </section>;
 }
 
 export default function LuluCatalog() {
+  const { t } = useI18n();
   const [searchParams] = useSearchParams();
-  const [filters, setFilters] = useState({ q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" });
+  const [filters, setFilters] = useState(() => ({ ...CATALOG_FILTER_DEFAULTS, ...catalogSharedPatch() }));
   const [look,setLook] = useState(loadFamilyLook);
   const [target,setTarget] = useState(()=>look[0].id);
+  useEffect(() => { saveFamilyLook(look); }, [look]);
   const [lookOpen,setLookOpen] = useState(false);
   useEffect(() => {
     if (!lookOpen) return undefined;
@@ -451,7 +551,7 @@ export default function LuluCatalog() {
     else if(look.flatMap(r=>r.items).length>=40) msg="Your family cart can hold up to 40 items.";
     else if(look.find(r=>r.id===target)?.items.some(i=>i.variant_id===variant.id)) msg="That exact item is already in this child’s family cart.";
     else {
-      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,image_url:product.image_url,category:product.category || "",departments:product.departments || [],size:variant.size,price_cents:Math.round(Number(variant.price)*100),retailer:product.retailer || "Lulu Kids Clothing"}]}:r));
+      setLook(rows=>rows.map(r=>r.id===target?{...r,items:r.items.some(i=>i.variant_id===variant.id)?r.items:[...r.items,{handle:product.handle,variant_id:variant.id,title:product.title,canonical_url:product.canonical_url || "",image_url:product.image_url,category:product.category || "",departments:product.departments || [],colors:product.colors || [],main_color:mainColorEvidence(product),size:variant.size,price_cents:Math.round(Number(variant.price)*100),retailer:product.retailer || "Lulu Kids Clothing"}]}:r));
       msg=`${product.title}, size ${variant.size}, added to ${look.find(r=>r.id===target)?.label || "your cart"}.`;
     }
     setLookNotice(msg);
@@ -475,7 +575,8 @@ export default function LuluCatalog() {
     const remaining = [];
     const problems = [];
     for (const entry of copyTray) {
-      const result = addItem(next, entry.product, entry.variant, "clothing");
+      const kind = entry.product.category === "Accessories" ? "accessory" : "clothing";
+      const result = addItem(next, entry.product, entry.variant, kind);
       if (result.ok) { next = result.builder; added += 1; }
       else {
         if (!/already in your listing/i.test(result.reason)) { remaining.push(entry); problems.push(result.reason); }
@@ -520,13 +621,23 @@ export default function LuluCatalog() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(() => { try { return JSON.parse(localStorage.getItem("siblingo-lulu-saved") || "[]"); } catch { return []; } });
   const [onlySaved, setOnlySaved] = useState(false);
+  const [filtersCollapsed, setFiltersCollapsed] = useState(() => { try { return localStorage.getItem("siblingo.catalog.filtersCollapsed") === "1"; } catch { return false; } });
+  const toggleFiltersCollapsed = () => setFiltersCollapsed((v) => { const next = !v; try { localStorage.setItem("siblingo.catalog.filtersCollapsed", next ? "1" : "0"); } catch { /* private mode */ } return next; });
   const [retry, setRetry] = useState(0);
   const update = (key, value) => { setFilters(f => ({ ...f, [key]: value })); setPage(1); };
+  useEffect(() => { patchSharedShopperFilters(catalogSharedSnapshot(filters)); }, [filters]);
   useEffect(() => {
-    const q = searchParams.get("q");
-    const size = searchParams.get("size");
-    if (q !== null || size !== null) {
-      setFilters(f => ({ ...f, q: q ?? f.q, size: size ?? f.size }));
+    const keys = ["q", "size", "lane", "section_world", "subcategory", "colors", "category", "store", "occasion"];
+    const patch = {};
+    for (const key of keys) { const value = searchParams.get(key); if (value !== null) patch[key] = value; }
+    if (Object.keys(patch).length) {
+      if (searchParams.get("section_world") !== null || searchParams.get("subcategory") !== null || searchParams.get("lane") !== null) {
+        // Section shortcuts open a clean garment section instead of inheriting a conflicting text/category/department filter.
+        patch.q = searchParams.get("q") ?? "";
+        patch.category = searchParams.get("category") ?? "";
+        patch.department = searchParams.get("department") ?? "";
+      }
+      setFilters(f => ({ ...f, ...patch }));
       setPage(1);
     }
   }, [searchParams]);
@@ -542,18 +653,19 @@ export default function LuluCatalog() {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [filters, page, retry, onlySaved, saved]);
   const products = error ? [] : data?.products || [];
-  const cartCount = new Set(look.flatMap(r => r.items).map((item) => item.handle)).size;
+  const cartCount = look.flatMap(r => r.items).length;
   const cartCents = look.flatMap(r => r.items).reduce((sum, item) => sum + (item.price_cents || 0), 0);
   const cartEstimate = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cartCents / 100);
   const openCart = () => { setLookOpen(true); setTimeout(() => document.getElementById("family-look")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
   const selectedColorValues = (filters.colors || "").split(",").map(colorChoice).filter((choice) => choice.color);
   const coordinationColorsReady = selectedColorValues.length >= 2;
   return <div data-testid="lulu-catalog">
+    <div className="mb-4"><FindMeTabs /></div>
     <div className="mb-5 flex flex-wrap gap-4 justify-between items-start">
-      <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">CATALOG</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">Explore the catalog.</h1><p className="mt-2 text-ink-soft text-sm max-w-2xl" data-testid="catalog-intro">Browse clothing by occasion, size, style, store and price. Save favorites and add pieces to a head-to-toe listing; the retailer confirms final price and availability.</p></div>
+      <div><p className="font-bold text-brand text-sm mb-2" data-testid="catalog-kicker">{t("CATALOG")}</p><h1 className="font-heading font-black text-3xl md:text-4xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1></div>
       <div className="flex flex-wrap gap-2 items-center">
-        <Link to="/family-deals" data-testid="catalog-family-collections-cta" className="inline-flex min-h-11 items-center gap-2 px-5 rounded-full bg-brand text-white font-bold text-sm shadow-soft hover:shadow-lift hover:-translate-y-0.5 transition-all"><Users size={16} /> Curated family sets <ArrowRight size={15} /></Link>
-        <button type="button" onClick={() => setMissingOpen((v) => !v)} aria-expanded={missingOpen} aria-controls="missing-size-panel" data-testid="catalog-missing-size-toggle" className={`inline-flex min-h-10 items-center gap-1.5 px-4 rounded-full border text-sm font-semibold transition-colors ${missingOpen ? "bg-ink text-white border-ink" : "border-line text-ink hover:bg-blush/40"}`}><Ruler size={15} /> Find a missing size</button>
+        <Link to="/family-deals" data-testid="catalog-family-collections-cta" className="inline-flex min-h-11 items-center gap-2 px-5 rounded-full bg-brand text-white font-bold text-sm shadow-soft hover:shadow-lift hover:-translate-y-0.5 transition-all"><Users size={16} /> {t("Curated family sets")} <ArrowRight size={15} /></Link>
+        <button type="button" onClick={() => setMissingOpen((v) => !v)} aria-expanded={missingOpen} aria-controls="missing-size-panel" data-testid="catalog-missing-size-toggle" className={`inline-flex min-h-10 items-center gap-1.5 px-4 rounded-full border text-sm font-semibold transition-colors ${missingOpen ? "bg-ink text-white border-ink" : "border-line text-ink hover:bg-blush/40"}`}><Ruler size={15} /> {t("Find a missing size")}</button>
       </div>
     </div>
     <div className="mb-4 space-y-3" data-testid="listing-builder">
@@ -563,47 +675,79 @@ export default function LuluCatalog() {
     {missingOpen && (
       <section id="missing-size-panel" className="mb-5 rounded-3xl border border-line bg-white p-4 md:p-5 space-y-3" data-testid="catalog-missing-size-panel" aria-label="Find a missing size">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-heading font-bold text-base md:text-lg text-ink">Find a missing size</h2>
+          <h2 className="font-heading font-bold text-base md:text-lg text-ink">{t("Find a missing size")}</h2>
           <p className="text-xs text-ink-soft">Secondary tool: filter this catalog to the exact merchant sizes you still need. Sizes are the merchant's own labels — no conversion.</p>
         </div>
         <SizePicker options={data?.facets.sizes || []} value={filters.size} onChange={(v) => { update("size", v); }} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="flex items-center gap-2 min-h-9" data-testid="missing-size-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Only show pieces marked available in those sizes</label>
-          <Link to={`/find-item${filters.size ? `?size=${encodeURIComponent(sizeList(filters.size)[0])}` : ""}`} data-testid="missing-size-other-stores" className="underline font-semibold text-ink">Search other stores for this size</Link>
+          <label className="flex items-center gap-2 min-h-9" data-testid="missing-size-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />{t("Only show pieces marked available in those sizes")}</label>
+          <Link to={`/find-item${filters.size ? `?size=${encodeURIComponent(sizeList(filters.size)[0])}` : ""}`} data-testid="missing-size-other-stores" className="underline font-semibold text-ink">{t("Search other stores for this size")}</Link>
         </div>
       </section>
     )}
-    <button type="button" onClick={() => setLookOpen(true)} data-testid="floating-family-cart" aria-label={`Open family cart with ${cartCount} saved listings`} className="fixed bottom-5 left-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-white shadow-lift"><ShoppingBag size={23} aria-hidden="true" />{cartCount > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-brand px-1 text-xs font-black" data-testid="family-cart-count">{cartCount}</span>}</button>
-    {lookOpen && <div className="fixed inset-0 z-[110] bg-ink/40" role="dialog" aria-modal="true" aria-label="Family cart" onClick={() => setLookOpen(false)}><div className="absolute bottom-0 right-0 top-0 w-full max-w-3xl overflow-y-auto bg-cream p-3 shadow-lift md:p-5" onClick={(e) => e.stopPropagation()}><div className="mb-3 flex justify-end"><button type="button" onClick={() => setLookOpen(false)} className="min-h-10 rounded-full border border-line bg-white px-4 text-sm font-black text-ink" data-testid="close-family-cart">Close cart</button></div><LuluFamilyLook rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);setLookOpen(false);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} /></div></div>}
+    <button type="button" onClick={() => setLookOpen(true)} data-testid="floating-family-cart" aria-label={`Open family cart with ${cartCount} selected pieces`} className="fixed bottom-5 left-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-ink text-white shadow-lift"><ShoppingBag size={23} aria-hidden="true" />{cartCount > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-white bg-brand px-1 text-xs font-black" data-testid="family-cart-count">{cartCount}</span>}</button>
+    {lookOpen && <div className="fixed inset-0 z-[110] bg-ink/40" role="dialog" aria-modal="true" aria-label="Family cart" onClick={() => setLookOpen(false)}><div className="absolute bottom-0 right-0 top-0 w-full max-w-3xl overflow-y-auto bg-cream p-3 shadow-lift md:p-5" onClick={(e) => e.stopPropagation()}><div className="mb-3 flex justify-end"><button type="button" onClick={() => setLookOpen(false)} className="min-h-10 rounded-full border border-line bg-white px-4 text-sm font-black text-ink" data-testid="close-family-cart">{t("Close cart")}</button></div><LuluFamilyLook trackingByMerchant={data?.tracking_by_merchant || {}} rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);setLookOpen(false);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} onBrowseMatch={({world,subcategory,color,size,lane,rowId})=>{if(rowId)setTarget(rowId);setFilters(f=>({...f,q:"",department:"",category:"",lane:world==="Accessories"?"":(lane||""),section_world:world||"",subcategory:subcategory||"",size:world==="Accessories"?"":(sizeSearchFromAnchor(size)||f.size),colors:color?`main:${String(color).toLowerCase()}`:""}));setPage(1);setLookOpen(false);setTimeout(()=>document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"}),60);}} /></div></div>}
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}
     <div id="lulu-filters" className="bg-white border border-line rounded-2xl p-2.5 md:p-3 mb-4 space-y-2">
-      <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder="Search a style, color or product name" value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
+      <div className="flex justify-end"><button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-9 px-3 rounded-full border border-line bg-white text-xs font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button></div>
+      {!filtersCollapsed && <>
+      <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
+      <div className="relative"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder={t("Search a style, color or product name")} value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-1.5">
-        {[['occasion', 'Occasion', data?.facets.occasions], ['department', 'Shopping for', data?.facets.departments], ['category', 'Clothing', data?.facets.categories], ['season', 'Season', data?.facets.seasons], ['store', 'Store', data?.facets.stores], ['size', 'Size', data?.facets.sizes]].map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{label}<select value={filters[key]} onChange={e => update(key, e.target.value)} className={`${field} mt-1`}><option value="">All</option>{key === "size" && filters.size.includes(",") && <option value={filters.size}>{`${sizeList(filters.size).length} sizes selected`}</option>}{values?.map(v => <option key={v} value={v}>{OCCASIONS[v] || v}</option>)}</select></label>)}
-        <label className="text-xs font-semibold">Max price ($)<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={e=>update("max_price",e.target.value)} /></label>
-        <label className="text-xs font-semibold">Sort by<select className={`${field} mt-1`} value={filters.sort} onChange={e=>update("sort",e.target.value)}><option value="featured">Featured</option><option value="price_asc">Price ↑</option><option value="price_desc">Price ↓</option><option value="name">Name</option></select></label>
+        {[['occasion', 'Occasion', data?.facets.occasions], ['department', 'Shopping for', data?.facets.departments], ['category', 'Clothing type', data?.facets.categories], ['season', 'Season', data?.facets.seasons], ['store', 'Store', data?.facets.stores], ['size', 'Size', data?.facets.sizes]].map(([key, label, values]) => <label key={key} className="text-xs font-semibold text-ink">{t(label)}<select value={filters[key]} onChange={e => update(key, e.target.value)} className={`${field} mt-1`}><option value="">{t("All")}</option>{key === "size" && filters.size.includes(",") && <option value={filters.size}>{`${sizeList(filters.size).length} sizes selected`}</option>}{key !== "size" && filters[key] && !(values || []).includes(filters[key]) && <option value={filters[key]}>{filterValueLabel(filters[key])}</option>}{values?.map(v => <option key={v} value={v}>{filterValueLabel(v)}</option>)}</select></label>)}
+        <label className="text-xs font-semibold">{t("Max price ($)")}<input className={`${field} mt-1`} inputMode="decimal" value={filters.max_price} placeholder="Any" onChange={e=>update("max_price",e.target.value)} /></label>
+        <label className="text-xs font-semibold">{t("Sort by")}<select className={`${field} mt-1`} value={filters.sort} onChange={e=>update("sort",e.target.value)}><option value="featured">{t("Featured")}</option><option value="price_asc">{t("Cheapest first")}</option><option value="bargain">{t("Biggest bargains")}</option><option value="compare">{t("Cheapest + bargains")}</option><option value="price_desc">{t("Most expensive first")}</option><option value="name">{t("Name")}</option></select></label>
       </div>
       <RainbowColorPicker value={filters.colors || ""} onChange={(v) => update("colors", v)} />
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/20 bg-blush/25 px-3 py-2" data-testid="color-coordination-entry">
-        <p className="text-xs font-semibold text-ink-soft">{coordinationColorsReady ? `Create a listing with ${describeShade(selectedColorValues[0].color)} clothing and ${describeShade(selectedColorValues[1].color)} finishing pieces.` : "Choose a main clothing color, then add a second color for finishing pieces, to create a coordinated listing on the spot."}</p>
-        <button type="button" disabled={!coordinationColorsReady} onClick={() => setCoordinationOpen(true)} data-testid="create-color-coordination" className="min-h-9 rounded-full bg-ink px-4 text-xs font-black text-white disabled:opacity-40">Create color coordination</button>
+        <p className="text-xs font-semibold text-ink-soft">{coordinationColorsReady ? `Ready: ${describeShade(selectedColorValues[0].color)} + ${describeShade(selectedColorValues[1].color)}.` : t("Pick two colors to coordinate a listing.")}</p>
+        <button type="button" disabled={!coordinationColorsReady} onClick={() => setCoordinationOpen(true)} data-testid="create-color-coordination" className="min-h-9 rounded-full bg-ink px-4 text-xs font-black text-white disabled:opacity-40">{t("Create color coordination")}</button>
       </div>
       {/* SizePicker (multi-size, ORed) is built and tested but intentionally not mounted: the owner is confirming whether multi-size belongs here or only in the missing-size flow. */}
       <div className="flex flex-wrap gap-2 items-center text-sm text-ink">
-        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />Marked available in the selected size</label>
+        <label className="flex items-center gap-2 min-h-9" data-testid="catalog-in-stock"><input type="checkbox" checked={filters.in_stock} onChange={e => update("in_stock", e.target.checked)} />{t("Marked available in the selected size")}</label>
         <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`px-3 min-h-9 rounded-full border text-sm ${onlySaved ? "bg-brand text-white border-brand" : "border-line"}`}><ShoppingBag size={15} className="inline mr-2" />Saved ({saved.length})</button>
-        <button onClick={() => { setFilters({ q: "", occasion: "", department: "", category: "", season: "", store: "", size: "", in_stock: false, max_price: "", sort: "featured", colors: "" }); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">Clear filters</button>
+        <button onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} className="min-h-9 px-2 underline text-sm">{t("Clear filters")}</button>
       </div>
+      </>}
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? "Loading clothing…" : countLabel(data)}{data?.refreshing && " · Updating availability…"}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>Refresh catalog</button></div>
-    {error && <div role="alert" className="rounded-2xl bg-white border border-line p-6 text-red-700">{error}<button className="ml-4 underline" onClick={() => setRetry(v => v + 1)}>Try again</button></div>}
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3" aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={data.tracking_enabled} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
-    {!loading && !error && !products.length && <p className="rounded-3xl bg-white border border-line p-8 text-ink-soft">{onlySaved ? "No saved styles match these filters. Save a style or clear your filters." : "No styles match these filters. Try another size or occasion."}</p>}
-    {data?.pages > 1 && <nav aria-label="Catalog pages" className="flex justify-center items-center gap-5 my-8"><button disabled={page <= 1 || loading} onClick={() => { setPage(p => p - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Previous</button><span className="text-sm text-ink">Page {page} of {data.pages}</span><button disabled={page >= data.pages || loading} onClick={() => { setPage(p => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">Next</button></nav>}
-    {copyTray.length > 0 && <div className="fixed bottom-5 right-5 z-[70] w-[calc(100%-2rem)] max-w-md pointer-events-none" data-testid="listing-copy-tray">
+    <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><p role="status" className="text-sm text-ink-soft">{loading ? t("Loading clothing…") : countLabel(data, t)}{data?.refreshing && ` · ${t("Updating availability…")}`}</p><button className="text-sm text-brand font-bold min-h-9 px-2" onClick={() => setRetry(v => v + 1)}>{t("Refresh catalog")}</button></div>
+    {error && <div role="alert" className="rounded-2xl bg-white border border-line p-6 text-red-700">{error}<button className="ml-4 underline" onClick={() => setRetry(v => v + 1)}>{t("Try again")}</button></div>}
+    {filters.sort === "compare" && data?.comparison ? (
+      <section className="rounded-3xl border border-line bg-white p-3 md:p-4" data-testid="catalog-bargain-comparison">
+        <div className="grid gap-4 lg:grid-cols-3">
+          <section className="rounded-2xl border border-line bg-cream/45 p-2.5 lg:col-span-2" data-testid="catalog-comparison-cheapest-panel">
+            <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-base font-black text-ink">{t("Cheapest current prices")}</h2><span className="text-xs font-bold text-ink-soft">{t("regular-priced styles")}</span></div>
+            <div className="grid grid-cols-2 gap-2">{data.comparison.cheapest.map((p) => <Product key={`cheap-${p.handle}`} item={p} shoppingEnabled={Boolean(data.tracking_by_merchant?.[p.retailer] ?? data.tracking_enabled)} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+          </section>
+          <section className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid="catalog-comparison-bargain-panel">
+            <div className="flex items-center justify-between px-1 pb-2"><h2 className="font-heading text-base font-black text-ink">{t("Biggest bargains")}</h2><span className="text-xs font-bold text-ink-soft">{t("sale styles")}</span></div>
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">{data.comparison.biggest_bargain.map((p) => <Product key={`bargain-${p.handle}`} item={p} shoppingEnabled={Boolean(data.tracking_by_merchant?.[p.retailer] ?? data.tracking_enabled)} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+          </section>
+        </div>
+      </section>
+    ) : (
+      <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6 gap-2 md:gap-3 transition-opacity${loading ? " opacity-40 pointer-events-none" : ""}`} aria-busy={loading}>{products.map(p => <Product key={p.handle} item={p} shoppingEnabled={Boolean(data.tracking_by_merchant?.[p.retailer] ?? data.tracking_enabled)} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div>
+    )}
+    {!loading && !error && !products.length && data?.color_split?.length >= 2 && data.color_split.some((lane) => lane.total > 0) ? (
+      <section className="rounded-3xl border border-line bg-white p-3 md:p-4" data-testid="catalog-color-split-fallback">
+        <p className="text-sm font-bold text-ink" data-testid="catalog-color-split-explanation">No exact pieces combine those colors under the current filters. Showing each color separately so you can build the combination yourself.</p>
+        <div className="mt-3 grid gap-4 lg:grid-cols-2">
+          {data.color_split.map((lane) => {
+            const label = lane.color?.startsWith("#") ? describeShade(lane.color) : lane.color;
+            return <section key={`${lane.role}-${lane.color}`} className="rounded-2xl border border-line bg-cream/45 p-2.5" data-testid={`catalog-color-split-${lane.color.replace(/[^a-z0-9]+/gi, "-")}`} aria-label={`${label} pieces`}>
+              <div className="flex items-center justify-between gap-2 px-1 pb-2"><h2 className="font-heading text-lg font-black capitalize text-ink">{label} pieces</h2><span className="text-xs font-bold text-ink-soft">{lane.total} style{lane.total === 1 ? "" : "s"}</span></div>
+              {lane.products.length ? <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{lane.products.map((p) => <Product key={`${lane.color}-${p.handle}`} item={p} shoppingEnabled={Boolean(data.tracking_by_merchant?.[p.retailer] ?? data.tracking_enabled)} saved={saved.includes(p.handle)} toggleSaved={toggleSaved} addToLook={addToLook} copyForListing={copyForListing} targetLabel={look.find(r=>r.id===target)?.label} />)}</div> : <p className="rounded-xl bg-white p-4 text-sm text-ink-soft">No {label} pieces match the other filters.</p>}
+            </section>;
+          })}
+        </div>
+      </section>
+    ) : !loading && !error && !products.length && <p className="rounded-3xl bg-white border border-line p-8 text-ink-soft">{onlySaved ? "No saved styles match these filters. Save a style or clear your filters." : "No styles match these filters. Try another size or occasion."}</p>}
+    {data?.pages > 1 && <nav aria-label="Catalog pages" className="flex justify-center items-center gap-5 my-8"><button disabled={page <= 1 || loading} onClick={() => { setPage(p => p - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">{t("Previous")}</button><span className="text-sm text-ink">Page {page} of {data.pages}</span><button disabled={page >= data.pages || loading} onClick={() => { setPage(p => p + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="min-h-11 px-5 bg-white border border-line rounded-full disabled:opacity-40">{t("Next")}</button></nav>}
+    {copyTray.length > 0 && <div className="fixed bottom-24 sm:bottom-5 right-5 z-[70] w-[calc(100%-2rem)] max-w-md pointer-events-none" data-testid="listing-copy-tray">
       {!copyTrayOpen ? <button type="button" onClick={() => setCopyTrayOpen(true)} data-testid="open-listing-copy-tray" className="pointer-events-auto ml-auto flex min-h-12 items-center gap-2 rounded-full bg-ink px-4 text-sm font-black text-white shadow-lift">Listing tray · {copyTray.length}</button> : (
         <section className="pointer-events-auto rounded-3xl border border-line bg-white p-4 shadow-lift" aria-label="Listing copy tray">
-          <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-brand">Listing copy tray</p><p className="text-sm font-bold text-ink">{copyTray.length} item{copyTray.length === 1 ? "" : "s"} ready to paste</p></div><button type="button" onClick={() => setCopyTrayOpen(false)} aria-label="Close listing tray" className="h-9 w-9 rounded-full border border-line"><X size={15} className="mx-auto" /></button></div>
+          <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-brand">{t("Listing copy tray")}</p><p className="text-sm font-bold text-ink">{copyTray.length} item{copyTray.length === 1 ? "" : "s"} ready to paste</p></div><button type="button" onClick={() => setCopyTrayOpen(false)} aria-label="Close listing tray" className="h-9 w-9 rounded-full border border-line"><X size={15} className="mx-auto" /></button></div>
           <div className="mt-3 max-h-[62vh] overflow-y-auto pr-1" data-testid="copy-tray-worn-layout">
             <OutfitComposition
               items={copyTray.map((entry) => ({ ...itemFromCatalog(entry.product, entry.variant, "clothing"), key: entry.key }))}
@@ -611,11 +755,11 @@ export default function LuluCatalog() {
               showDetails
             />
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => { setCopyTray([]); setCopyTrayOpen(false); }} data-testid="clear-listing-copy-tray" className="min-h-10 rounded-full border border-line text-xs font-bold text-ink-soft">Clear</button><button type="button" onClick={pasteCopyTray} data-testid="paste-listing-copy-tray" className="min-h-10 rounded-full bg-brand text-xs font-black text-white">Done — paste into draft</button></div>
+          <div className="mt-3 grid grid-cols-2 gap-2"><button type="button" onClick={() => { setCopyTray([]); setCopyTrayOpen(false); }} data-testid="clear-listing-copy-tray" className="min-h-10 rounded-full border border-line text-xs font-bold text-ink-soft">{t("Clear")}</button><button type="button" onClick={pasteCopyTray} data-testid="paste-listing-copy-tray" className="min-h-10 rounded-full bg-brand text-xs font-black text-white">{t("Done — paste into draft")}</button></div>
           <p className="mt-2 text-[11px] text-ink-soft">Paste goes into your current styling-studio draft. Nothing publishes automatically.</p>
         </section>)}
     </div>}
     {coordinationOpen && coordinationColorsReady && <ColorCoordinationModal mainColor={selectedColorValues[0].color} accentColor={selectedColorValues[1].color} preferredSizes={sizeList(filters.size)} department={filters.department} onClose={() => setCoordinationOpen(false)} onAdd={addGeneratedCoordination} />}
-    <p className="text-xs text-ink-soft mt-6">Checkout, payment, shipping and returns stay with the merchant. Parents choose the final size. Product images are shown without child models so each garment can be judged honestly. <Link className="underline" to="/affiliate-disclosure">Affiliate disclosure</Link></p>
+    <p className="text-xs text-ink-soft mt-6">Checkout, payment, shipping and returns stay with the merchant. Parents choose the final size. Product images are shown without child models so each garment can be judged honestly. <Link className="underline" to="/affiliate-disclosure">{t("Affiliate disclosure")}</Link></p>
   </div>;
 }

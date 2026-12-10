@@ -1,0 +1,86 @@
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Shared sizing-form input/select style (used by SizeFinder + Family Profile wizard) */
+.input { margin-top: .25rem; width: 100%; height: 2.75rem; padding: 0 .9rem; border-radius: 1rem; border: 2px solid #F4E3E6; background: #FFF9FA; outline: none; }
+.input:focus { border-color: #FF4D6D; }
+.input:focus-visible { border-color: #FF4D6D; box-shadow: 0 0 0 3px rgba(255,77,109,.35); }
+
+
+:root {
+  --background: 0 0% 100%;
+  --foreground: 0 0% 3.9%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 3.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 3.9%;
+  --primary: 344 100% 65%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 96.1%;
+  --secondary-foreground: 0 0% 9%;
+  --muted: 0 0% 96.1%;
+  --muted-foreground: 0 0% 45.1%;
+  --accent: 344 100% 97%;
+  --accent-foreground: 0 0% 9%;
+  --destructive: 0 84.2% 60.2%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 350 40% 92%;
+  --input: 350 40% 92%;
+  --ring: 344 100% 65%;
+  --radius: 0.75rem;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  margin: 0;
+  font-family: 'Manrope', sans-serif;
+  background-color: #FFF9FA;
+  color: #2D2327;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-heading { font-family: 'Nunito', sans-serif; }
+.font-body { font-family: 'Manrope', sans-serif; }
+
+::selection { background: #FF4D6D; color: #fff; }
+
+.uptoo-logo {
+  font-family: 'Nunito', sans-serif;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #FF4D6D;
+  border-bottom: 3px dotted #FF4D6D;
+  padding-bottom: 2px;
+  line-height: 1;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #FFF0F3; }
+::-webkit-scrollbar-thumb { background: #F4C4CD; border-radius: 20px; }
+
+@keyframes uptoo-fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-up { animation: uptoo-fade-up 0.5s ease both; }
+
+/* Legacy Sizing pages are read-only: every control inside is disabled and visibly muted */
+fieldset.legacy-readonly button, fieldset.legacy-readonly input, fieldset.legacy-readonly select, fieldset.legacy-readonly textarea, fieldset.legacy-readonly label[for] { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
+
+/* Shared form inputs: keep text left-aligned with a visible caret and comfortable padding. */
+.ainput{width:100%;min-height:2.75rem;padding:0 .9rem;border-radius:.9rem;border:2px solid #F4E3E6;background:#FFF9FA;outline:none;font-size:.9rem;color:#342A2D;text-align:left;caret-color:#FF4D6D}
+.ainput::placeholder{color:#A89096;opacity:1}
+.ainput:focus{border-color:#FF4D6D;box-shadow:0 0 0 3px rgba(255,77,109,.12)}
+
+@media (max-width: 640px){body{padding-bottom:86px}}
+
+/* slider knobs: a visible grippable piece, not a bare circle */
+input[type="range"].siblingo-range-thumb { cursor: pointer; }
+input[type="range"].siblingo-range-thumb::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 26px; border-radius: 7px; background: #ffffff; border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4), inset 0 0 0 2px rgba(36,48,63,0.12); margin-top: -8px; }
+input[type="range"].siblingo-range-thumb::-moz-range-thumb { width: 14px; height: 26px; border-radius: 7px; background: #ffffff; border: 2.5px solid #24303f; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }

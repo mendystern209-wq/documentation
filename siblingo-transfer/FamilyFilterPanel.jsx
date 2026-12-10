@@ -6,6 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 import api from "../lib/apiClient";
 import { BrandMultiSelect } from "./BrandMultiSelect";
 import { Editable } from "./Editable";
+import { useI18n } from "../i18n";
 
 export const WHOM = [
   { v: "kids_only", label: "All the children" },
@@ -22,6 +23,7 @@ export const OCCASIONS = [
   { v: "family_photos", label: "Family Photos" },
   { v: "pajamas", label: "Pajamas" },
 ];
+export const PUBLIC_OCCASIONS = OCCASIONS.filter((o) => o.v !== "family_photos");
 export const SEASONS = [
   { v: "all_seasons", label: "All Seasons" },
   { v: "spring", label: "Spring" },
@@ -90,10 +92,11 @@ function More({ id, summary = "More information", children }) {
 
 // One compact control in the 2×4 grid: label, current answer, chevron. Opens a popover (desktop) or bottom sheet (phone).
 function Control({ id, label, value, open, onOpenChange, children, title, mobile, testid, beforeClose }) {
+  const { t } = useI18n();
   const change = (o) => { if (!o && beforeClose && beforeClose() === false) return; onOpenChange(o); };
   const trigger = (
     <button type="button" data-testid={testid} aria-haspopup="dialog" aria-expanded={open} className={`w-full min-h-[64px] text-left rounded-2xl border px-3.5 py-2.5 bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 ${open ? "border-brand shadow-sm" : "border-line hover:border-brand/50"}`}>
-      <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted">{label}</span>
+      <span className="block text-[11px] font-bold uppercase tracking-wider text-ink-muted">{t(label)}</span>
       <span className="mt-0.5 flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-ink truncate" data-testid={`${testid}-value`}>{value}</span>
         <ChevronDown size={16} className={`shrink-0 text-brand transition-transform ${open ? "rotate-180" : ""}`} />
@@ -102,10 +105,10 @@ function Control({ id, label, value, open, onOpenChange, children, title, mobile
   );
   const body = (
     <div data-testid={`${testid}-popup`}>
-      <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">{title || label}</p>
+      <p className="text-xs font-bold uppercase tracking-wider text-ink-muted mb-3">{t(title || label)}</p>
       {children}
       <div className="mt-4 flex justify-end">
-        <button type="button" onClick={() => change(false)} data-testid={`${testid}-done`} className="h-10 px-5 rounded-full bg-brand text-white text-sm font-bold hover:bg-brand-hover transition-colors">Done</button>
+        <button type="button" onClick={() => change(false)} data-testid={`${testid}-done`} className="h-10 px-5 rounded-full bg-brand text-white text-sm font-bold hover:bg-brand-hover transition-colors">{t("Done")}</button>
       </div>
     </div>
   );
@@ -113,7 +116,7 @@ function Control({ id, label, value, open, onOpenChange, children, title, mobile
     return (
       <Sheet open={open} onOpenChange={change}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent side="bottom" className="rounded-t-3xl max-h-[85vh] overflow-y-auto p-5 pb-8"><SheetTitle className="sr-only">{title || label}</SheetTitle><SheetDescription className="sr-only">Choose an option, then tap Done.</SheetDescription>{body}</SheetContent>
+        <SheetContent side="bottom" className="rounded-t-3xl max-h-[85vh] overflow-y-auto p-5 pb-8"><SheetTitle className="sr-only">{title || label}</SheetTitle><SheetDescription className="sr-only">{t("Choose an option, then tap Done.")}</SheetDescription>{body}</SheetContent>
       </Sheet>
     );
   }
@@ -135,7 +138,7 @@ function Opt({ active, onClick, testid, children, role = "radio", sub }) {
 }
 
 
-const COLOR_HEX = { red: "#e11d48", orange: "#f97316", yellow: "#eab308", green: "#16a34a", blue: "#3b82f6", navy: "#1e3a8a", purple: "#8b5cf6", pink: "#ec4899", cream: "#f5e7c6", white: "#ffffff", grey: "#9ca3af", black: "#111827", brown: "#92400e" };
+const COLOR_HEX = { red: "#e11d48", orange: "#f97316", yellow: "#eab308", green: "#16a34a", blue: "#3b82f6", navy: "#16264e", purple: "#8b5cf6", pink: "#ec4899", cream: "#f5e7c6", white: "#ffffff", grey: "#9ca3af", black: "#111827", brown: "#92400e" };
 function hslToHex(h, s, l) {
   h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
   const k = (n) => (n + h / 30) % 12;
@@ -217,7 +220,8 @@ function familyForPosition(position, tone, hex) {
 }
 const FIRST_COLOR_GRADIENT = "linear-gradient(90deg,hsl(0 85% 52%) 0%,hsl(35 90% 50%) 7%,hsl(60 85% 48%) 12%,hsl(135 65% 38%) 27%,hsl(205 80% 48%) 41%,hsl(250 65% 48%) 50%,hsl(300 70% 50%) 60%,hsl(345 85% 55%) 69%,hsl(359 85% 52%) 71.8%,#a04a38 72.1%,#7b4a2e 75.2%,#6f4127 77.2%,#14284f 82.2%,#050505 85.2%,#9a9a9a 90.2%,#f4ead7 95.2%,#ffffff 100%)";
 export function RainbowColorPicker({ value = [], onChange, maxColors = 3, helpText = null }) {
-  const [hue, setHue] = useState(330);
+  const { t } = useI18n();
+  const [hue, setHue] = useState(499);
   const [tone, setTone] = useState(62);
   const color = shadeFor(hue, tone);
   const family = familyForPosition(hue, tone, color);
@@ -229,24 +233,25 @@ export function RainbowColorPicker({ value = [], onChange, maxColors = 3, helpTe
   const remove = (c) => onChange(value.filter((x) => x !== c));
   return (
     <div data-testid="rainbow-color-picker" className="space-y-3">
-      <p className="text-xs text-ink-soft">{helpText || `Choose up to ${maxColors} color${maxColors === 1 ? "" : "s"}. Sets must include the color families you choose.`}</p>
+      <p className="text-xs text-ink-soft">{helpText || t(`Choose up to ${maxColors} color${maxColors === 1 ? "" : "s"}. Sets must include the color families you choose.`)}</p>
       <div className="rounded-2xl border border-line p-3 bg-white space-y-2">
-        <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">Rainbow color slider</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />Will use: {family}</span></div>
-        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label="Slide through the color rainbow and neutrals" data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
-        <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>Rainbow</span><span className="text-right">Brown · navy · black · gray · cream/white</span></div>
-        <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label="Slide lighter or deeper" data-testid="color-shade-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
-        <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>deeper version</span><span>lighter version</span></div>
-        <button type="button" onClick={() => add()} disabled={value.includes(family) || (maxColors !== 1 && value.length >= maxColors)} data-testid="color-add-rainbow" className="mt-1 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">{maxColors === 1 ? "Use this color" : "Add this color"}</button>
+        <div className="flex items-center justify-between gap-3 mb-1"><span className="text-xs font-bold text-ink-soft">{t("Rainbow color slider")}</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-ink capitalize" data-testid="color-current"><span className="w-4 h-4 rounded-full border border-line shadow-inner" style={{ background: color }} />{t("Slider is on")}: {t(family)}</span></div>
+        <input type="range" min="0" max="499" step="1" value={hue} onChange={(e) => setHue(Number(e.target.value))} aria-label={t("Slide through the color rainbow and neutrals")} data-testid="color-rainbow-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: FIRST_COLOR_GRADIENT, border: "1px solid rgba(82, 62, 72, 0.28)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.35)" }} />
+        <div className="flex justify-between gap-3 text-[10px] font-semibold text-ink-muted" aria-hidden="true"><span>{t("Rainbow")}</span><span className="text-right">{t("Brown · navy · black · gray · cream/white")}</span></div>
+        <input type="range" min="0" max="100" step="1" value={tone} onChange={(e) => setTone(Number(e.target.value))} aria-label={t("Slide lighter or deeper")} data-testid="color-shade-slider" className="w-full h-4 rounded-full appearance-none cursor-pointer siblingo-range-thumb" style={{ background: `linear-gradient(90deg,${shadeFor(hue, 0)} 0%,${shadeFor(hue, 25)} 25%,${shadeFor(hue, 50)} 50%,${shadeFor(hue, 75)} 75%,${shadeFor(hue, 100)} 100%)` }} />
+        <div className="flex justify-between text-[10px] font-semibold text-ink-muted -mt-1"><span>{t("deeper version")}</span><span>{t("lighter version")}</span></div>
+        <button type="button" onClick={() => add()} disabled={value.includes(family) || (maxColors !== 1 && value.length >= maxColors)} data-testid="color-add-rainbow" className="mt-1 h-10 px-4 rounded-full bg-brand text-white text-sm font-bold disabled:opacity-40">{maxColors === 1 ? t("Use this color") : t("Add this color")}</button>
       </div>
       <div className="flex flex-wrap gap-1.5" data-testid="selected-color-chips">
-        {value.length === 0 && <span className="text-xs text-ink-muted">No color selected — all colors are included.</span>}
-        {value.map((c) => <button key={c} type="button" onClick={() => remove(c)} data-testid={`selected-color-${c}`} className="h-9 px-3 rounded-full bg-blush border border-brand/30 text-xs font-bold text-brand inline-flex items-center gap-1.5 capitalize"><span className="w-3.5 h-3.5 rounded-full border border-line" style={{ background: COLOR_HEX[c] || color }} />{c} ×</button>)}
+        {value.length === 0 && <span className="text-xs text-ink-muted">{t("No color selected — all colors are included.")}</span>}
+        {value.map((c) => <button key={c} type="button" onClick={() => remove(c)} data-testid={`selected-color-${c}`} className="h-9 px-3 rounded-full bg-blush border border-brand/30 text-xs font-bold text-brand inline-flex items-center gap-1.5 capitalize"><span className="w-3.5 h-3.5 rounded-full border border-line" style={{ background: COLOR_HEX[c] || color }} />{t(c)} ×</button>)}
       </div>
     </div>
   );
 }
 
-export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectWhom, audienceZero, loading, saving, onBuild, onSave, onReset, kids, openId, setOpenId }) {
+export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectWhom, audienceZero, loading, saving, onBuild, onSave, onReset, kids, openId, setOpenId, onOccasionChange }) {
+  const { t } = useI18n();
   const [ready, setReady] = useState(null);
   const lastWarn = useRef("");
   const mobile = useIsMobile();
@@ -298,24 +303,25 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
   }, [criteria.specific_brand, criteria.occasion, criteria.season, criteria.sleepwear_style, criteria.match_type, childKey, criteria.brand_mode, guestKey, kids?.length, readyTry]);
   const allKids = (family && family.children) || [];
   const selectedKids = allKids.filter((c) => criteria.child_ids.includes(c.id));
-  const whomLabel = criteria.whom === "pick" ? `Custom · ${selectedKids.length} ${selectedKids.length === 1 ? "child" : "children"}` : (WHOM.find((w) => w.v === criteria.whom) || {}).label;
+  const whomLabel = criteria.whom === "pick" ? `${t("Custom")} · ${selectedKids.length} ${selectedKids.length === 1 ? t("child") : t("children")}` : t((WHOM.find((w) => w.v === criteria.whom) || {}).label || "");
   const occList = occasionsOf(criteria);
-  const occLabel = occList.length > 1 ? `${occasionsLabel(occList)} · all ${occList.length}` : occasionsLabel(occList);
-  const toggleOccasion = (v) => set((cr) => {
+  const occLabelTr = (list) => list.map((v) => t((OCCASIONS.find((o) => o.v === v) || {}).label || v)).join(" + ");
+  const occLabel = occList.length > 1 ? `${occLabelTr(occList)} · ${t("all")} ${occList.length}` : occLabelTr(occList);
+  const toggleOccasion = (v) => { if (!(occList.includes(v) && occList.length === 1) && onOccasionChange) onOccasionChange(); set((cr) => {
     const cur = occasionsOf(cr);
     let next;
     if (v === "pajamas") next = ["pajamas"];
     else if (cur.includes(v)) next = cur.length > 1 ? cur.filter((x) => x !== v) : cur;
     else next = [...cur.filter((x) => x !== "pajamas"), v];
     return { ...withOccasions(next), sleepwear_style: next.includes("pajamas") ? cr.sleepwear_style : "" };
-  });
-  const seasonLabel = (SEASONS.find((o) => o.v === (criteria.season || "all_seasons")) || {}).label;
-  const sleepLabel = criteria.sleepwear_style ? (SLEEPWEAR.find((o) => o.v === criteria.sleepwear_style) || {}).label : (user ? "Each child's preference" : "Either style (guest default)");
-  const matchLabel = (MATCH.find((o) => o.v === criteria.match_type) || {}).label;
-  const lookLabel = criteria.finishing_pieces.length ? `${criteria.finishing_pieces.length} add-on${criteria.finishing_pieces.length === 1 ? "" : "s"}` : "None";
-  const brandLabel = !criteria.specific_brand || criteria.brands.length === 0 ? "Any brand" : `${criteria.brand_mode === "only" ? "Only" : "Prefer"}: ${criteria.brands.join(", ")}`;
-  const colorText = (criteria.colors || []).length ? criteria.colors.join(", ") : "Any colors";
-  const budgetLabel = criteria.budget_amount ? `${criteria.budget_type === "per_child" ? "Per child" : "Whole family"} · $${Number(criteria.budget_amount).toLocaleString()}` : "No budget set";
+  });};
+  const seasonLabel = t((SEASONS.find((o) => o.v === (criteria.season || "all_seasons")) || {}).label || "");
+  const sleepLabel = criteria.sleepwear_style ? t((SLEEPWEAR.find((o) => o.v === criteria.sleepwear_style) || {}).label || "") : (user ? t("Each child's preference") : t("Either style (guest default)"));
+  const matchLabel = t((MATCH.find((o) => o.v === criteria.match_type) || {}).label || "");
+  const lookLabel = criteria.finishing_pieces.length ? `${criteria.finishing_pieces.length} ${criteria.finishing_pieces.length === 1 ? t("add-on") : t("add-ons")}` : t("None");
+  const brandLabel = !criteria.specific_brand || criteria.brands.length === 0 ? t("Any brand") : `${criteria.brand_mode === "only" ? t("Only") : t("Prefer")}: ${criteria.brands.join(", ")}`;
+  const colorText = (criteria.colors || []).length ? criteria.colors.map((c) => t(c)).join(", ") : t("Any colors");
+  const budgetLabel = criteria.budget_amount ? `${criteria.budget_type === "per_child" ? t("Per child") : t("Whole family")} · $${Number(criteria.budget_amount).toLocaleString()}` : t("No budget set");
   // The input edits a local draft; only valid values (blank = unlimited, 0 = valid) are committed to the search.
   const [budgetDraft, setBudgetDraft] = useState(criteria.budget_amount);
   const [budgetError, setBudgetError] = useState("");
@@ -338,45 +344,45 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
   const controls = [
     { id: "whom", label: "Shopping for", value: whomLabel, testid: "filter-whom", body: (
       <div className="space-y-1" role="radiogroup" aria-label="Who are we shopping for?">
-        {WHOM.map((o) => <Opt key={o.v} active={criteria.whom === o.v} onClick={() => selectWhom(o.v)} testid={`whom-${o.v}`}>{o.label}</Opt>)}
+        {WHOM.map((o) => <Opt key={o.v} active={criteria.whom === o.v} onClick={() => selectWhom(o.v)} testid={`whom-${o.v}`}>{t(o.label)}</Opt>)}
         <div className="pt-2 mt-1 border-t border-line/70" role="group" aria-label="Children">
-          <p className="text-[11px] font-semibold text-ink-muted px-1 mb-1">{criteria.whom === "pick" ? "Tick each child to include" : "Children in this search (tap to include or leave out)"}</p>
+          <p className="text-[11px] font-semibold text-ink-muted px-1 mb-1">{criteria.whom === "pick" ? t("Tick each child to include") : t("Children in this search (tap to include or leave out)")}</p>
           {kids.map((c) => { const on = criteria.child_ids.includes(c.id); return <Opt key={c.id} role="checkbox" active={on} onClick={() => set((cr) => ({ whom: "pick", child_ids: on ? cr.child_ids.filter((x) => x !== c.id) : [...cr.child_ids, c.id] }))} testid={on ? `session-chip-${c.id}` : `session-add-${c.id}`}>{c.nickname}</Opt>; })}
-          {criteria.child_ids.length === 0 && <p className="text-xs text-gold-text font-semibold px-1 mt-1" data-testid="whom-empty-note">Choose at least one child — matching results include only sets with a size for every child you pick.</p>}
-          <a href="/family-profile" className="inline-flex items-center gap-1 mt-2 px-1 text-xs font-semibold text-brand hover:underline" data-testid="whom-manage-children"><User size={12} /> Add or manage children</a>
+          {criteria.child_ids.length === 0 && <p className="text-xs text-gold-text font-semibold px-1 mt-1" data-testid="whom-empty-note">{t("Choose at least one child — matching results include only sets with a size for every child you pick.")}</p>}
+          <a href="/family-profile" className="inline-flex items-center gap-1 mt-2 px-1 text-xs font-semibold text-brand hover:underline" data-testid="whom-manage-children"><User size={12} /> {t("Add or manage children")}</a>
         </div>
       </div>) },
     { id: "occasion", label: "Occasion", value: occLabel, testid: "filter-occasion", body: (
       <div>
         <div className="space-y-1" role="group" aria-label="Occasion — choose one or more">
-          {OCCASIONS.map((o) => <Opt key={o.v} role="checkbox" active={occList.includes(o.v)} onClick={() => toggleOccasion(o.v)} testid={`occasion-${o.v}`} sub={o.v === "pajamas" ? "Pajamas is its own occasion and is never combined." : undefined}>{o.label}</Opt>)}
+          {PUBLIC_OCCASIONS.map((o) => <Opt key={o.v} role="checkbox" active={occList.includes(o.v)} onClick={() => toggleOccasion(o.v)} testid={`occasion-${o.v}`} sub={o.v === "pajamas" ? t("Pajamas is its own occasion and is never combined.") : undefined}>{t(o.label)}</Opt>)}
         </div>
-        <p className="text-xs text-ink-muted mt-2 px-1" data-testid="occasion-rule-note">{occList.length > 1 ? `Showing sets labelled appropriate for every one of: ${occasionsLabel(occList)}.` : "Pick several occasions to see only sets labelled appropriate for all of them."}</p>
+        <p className="text-xs text-ink-muted mt-2 px-1" data-testid="occasion-rule-note">{occList.length > 1 ? t("Showing sets appropriate for every selected occasion.") : t("Pick several occasions to see only sets labelled appropriate for all of them.")}</p>
       </div>) },
-    { id: "season", label: "Season", value: seasonLabel, testid: "filter-season", body: <div className="space-y-1" role="radiogroup" aria-label="Season">{SEASONS.map((o) => <Opt key={o.v} active={(criteria.season || "all_seasons") === o.v} onClick={() => pick("season", { season: o.v })} testid={`season-${o.v}`}>{o.label}</Opt>)}</div> },
+    { id: "season", label: "Season", value: seasonLabel, testid: "filter-season", body: <div className="space-y-1" role="radiogroup" aria-label="Season">{SEASONS.map((o) => <Opt key={o.v} active={(criteria.season || "all_seasons") === o.v} onClick={() => pick("season", { season: o.v })} testid={`season-${o.v}`}>{t(o.label)}</Opt>)}</div> },
     ...(pajamas ? [{ id: "sleepwear", label: "Sleepwear style", value: sleepLabel, testid: "filter-sleepwear", body: (
       <div>
         <div className="space-y-1" role="radiogroup" aria-label="Sleepwear style">
           {user
-            ? <Opt active={!criteria.sleepwear_style} onClick={() => pick("sleepwear", { sleepwear_style: "" })} testid="sleepwear-style-profile" sub="Each girl's saved preference (Nightgown only / Pajama set only / Either) always applies.">Each child's preference</Opt>
-            : <Opt active={!criteria.sleepwear_style} onClick={() => pick("sleepwear", { sleepwear_style: "" })} testid="sleepwear-style-profile" sub="Guest children have no saved preference, so girls match nightgowns or pajama sets. Pick a style below to narrow this search.">Either style (guest default)</Opt>}
-          {SLEEPWEAR.map((o) => <Opt key={o.v} active={criteria.sleepwear_style === o.v} onClick={() => pick("sleepwear", { sleepwear_style: o.v })} testid={`sleepwear-filter-${o.v}`}>{o.label}</Opt>)}
+            ? <Opt active={!criteria.sleepwear_style} onClick={() => pick("sleepwear", { sleepwear_style: "" })} testid="sleepwear-style-profile" sub={t("Each girl's saved preference (Nightgown only / Pajama set only / Either) always applies.")}>{t("Each child's preference")}</Opt>
+            : <Opt active={!criteria.sleepwear_style} onClick={() => pick("sleepwear", { sleepwear_style: "" })} testid="sleepwear-style-profile" sub={t("Guest children have no saved preference, so girls match nightgowns or pajama sets. Pick a style below to narrow this search.")}>{t("Either style (guest default)")}</Opt>}
+          {SLEEPWEAR.map((o) => <Opt key={o.v} active={criteria.sleepwear_style === o.v} onClick={() => pick("sleepwear", { sleepwear_style: o.v })} testid={`sleepwear-filter-${o.v}`}>{t(o.label)}</Opt>)}
         </div>
-        <More id="sleepwear-more"><span data-testid="sleepwear-style-note">{SLEEPWEAR_RULE} {user ? "Set each child's preference in the Family Profile." : "Sign in to save a per-child preference in the Family Profile."}</span></More>
+        <More id="sleepwear-more"><span data-testid="sleepwear-style-note">{t(SLEEPWEAR_RULE)} {user ? t("Set each child's preference in the Family Profile.") : t("Sign in to save a per-child preference in the Family Profile.")}</span></More>
       </div>) }] : []),
     { id: "match", label: "Matching style", value: matchLabel, testid: "filter-match", body: (
       <div>
-        <div className="space-y-1" role="radiogroup" aria-label="Matching style">{matchOptions.map((o) => <Opt key={o.v} active={criteria.match_type === o.v} onClick={() => pick("match", { match_type: o.v })} testid={`match-${o.v}`} sub={o.sub}>{o.label}</Opt>)}</div>
+        <div className="space-y-1" role="radiogroup" aria-label="Matching style">{matchOptions.map((o) => <Opt key={o.v} active={criteria.match_type === o.v} onClick={() => pick("match", { match_type: o.v })} testid={`match-${o.v}`} sub={t(o.sub)}>{t(o.label)}</Opt>)}</div>
         <More id="match-more">{exactCollectionsAvailable ? "Exact Match finds one identical-looking outfit for every child. Coordinating finds different outfits designed to go together in color and style. Both always cover every selected child." : "Coordinating finds different outfits designed to go together in color and style while covering every selected child."}</More>
       </div>) },
     { id: "look", label: "Complete the Look", value: lookLabel, testid: "filter-look", body: (
       <div data-testid="complete-the-look-section">
-        <p className="text-xs text-ink-soft px-1">Choose any finishing pieces you want added. Leave them all unpressed for none.</p>
+        <p className="text-xs text-ink-soft px-1">{t("Choose any finishing pieces you want added. Leave them all unpressed for none.")}</p>
         <div className="mt-2 flex flex-wrap gap-2 px-1" role="group" aria-label="Finishing pieces">
-          <Pill active={criteria.finishing_pieces.length === FINISHING.length} onClick={() => set((cr) => { const all = cr.finishing_pieces.length === FINISHING.length; const next = all ? [] : FINISHING.map((f) => f.v); return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid="finishing-select-all">Select all</Pill>
-          {FINISHING.map((f) => { const on = criteria.finishing_pieces.includes(f.v); return <Pill key={f.v} active={on} onClick={() => set((cr) => { const next = on ? cr.finishing_pieces.filter((x) => x !== f.v) : [...cr.finishing_pieces, f.v]; return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid={`finishing-${f.v}`}>{f.label}</Pill>; })}
+          <Pill active={criteria.finishing_pieces.length === FINISHING.length} onClick={() => set((cr) => { const all = cr.finishing_pieces.length === FINISHING.length; const next = all ? [] : FINISHING.map((f) => f.v); return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid="finishing-select-all">{t("Select all")}</Pill>
+          {FINISHING.map((f) => { const on = criteria.finishing_pieces.includes(f.v); return <Pill key={f.v} active={on} onClick={() => set((cr) => { const next = on ? cr.finishing_pieces.filter((x) => x !== f.v) : [...cr.finishing_pieces, f.v]; return { finishing_pieces: next, complete_the_look: next.length > 0 }; })} testid={`finishing-${f.v}`}>{t(f.label)}</Pill>; })}
         </div>
-        <More id="finishing-more">Finishing pieces are optional — they never replace a missing main outfit or drop a child. Only pieces appropriate for the selected children and supported by the listing are shown. Finishing pieces come from approved head-to-toe sets only; sets still awaiting owner approval are not counted.</More>
+        <More id="finishing-more">{t("Finishing pieces are optional — they never replace a missing main outfit or drop a child. Only pieces appropriate for the selected children and supported by the listing are shown.")}</More>
       </div>) },
     { id: "brand", label: "Brand", value: brandLabel, testid: "filter-brand", body: (
       <div data-testid="specific-brand-section">
@@ -385,15 +391,15 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
           const prefillBrands = turningOn && (!cr.brands || cr.brands.length === 0) && user?.favorite_brands?.length ? user.favorite_brands : cr.brands;
           const prefillMode = turningOn && user?.favorite_brand_mode ? user.favorite_brand_mode : cr.brand_mode;
           return { specific_brand: turningOn, brands: prefillBrands || [], brand_mode: prefillMode || "prefer" };
-        })} testid="specific-brand-toggle" sub="Prefer or require brands that currently have approved sets covering the selected children.">Specific Brand</Opt>
+        })} testid="specific-brand-toggle" sub={t("Prefer or require brands that currently have approved sets covering the selected children.")}>{t("Specific Brand")}</Opt>
         {criteria.specific_brand && (
           <div className="mt-2 px-1">
             {user?.favorite_brands?.length > 0 && <p className="text-xs text-ink-muted mb-1" data-testid="specific-brand-prefill-note">Prefilled from your preferred sizing brands — changes apply to this search only.</p>}
             <div role="radiogroup" aria-label="Brand mode" className="flex flex-wrap gap-2 mb-1">
-              {BRAND_MODES.map((m) => <Pill key={m.v} role="radio" active={criteria.brand_mode === m.v} onClick={() => set({ brand_mode: m.v })} testid={`brand-mode-${m.v}`}>{m.label}</Pill>)}
+              {BRAND_MODES.map((m) => <Pill key={m.v} role="radio" active={criteria.brand_mode === m.v} onClick={() => set({ brand_mode: m.v })} testid={`brand-mode-${m.v}`}>{t(m.label)}</Pill>)}
             </div>
-            <p className="text-xs text-ink-muted" data-testid="brand-mode-help">{BRAND_MODES.find((m) => m.v === criteria.brand_mode)?.sub}</p>
-            {criteria.brands.length === 0 && <p className="text-xs font-semibold text-gold-text mt-1" data-testid="brand-choose-prompt">Choose a brand — until you do, this search includes any brand.</p>}
+            <p className="text-xs text-ink-muted" data-testid="brand-mode-help">{t(BRAND_MODES.find((m) => m.v === criteria.brand_mode)?.sub || "")}</p>
+            {criteria.brands.length === 0 && <p className="text-xs font-semibold text-gold-text mt-1" data-testid="brand-choose-prompt">{t("Choose a brand — until you do, this search includes any brand.")}</p>}
             <BrandMultiSelect value={criteria.brands} onChange={(brands) => set({ brands })} testidPrefix="search-brand" options={ready?.brands || []} loading={!ready} message={ready?.message} state={ready?.error ? "error" : ready?.no_children ? "no_children" : undefined} onRetry={() => setReadyTry((n) => n + 1)} />
             {ready?.chart_reference?.length > 0 && <p className="text-[11px] text-ink-muted mt-2" data-testid="brand-chart-reference-note">Size-chart reference coverage only (not available listings): {ready.chart_reference.join(", ")}.</p>}
           </div>
@@ -401,25 +407,25 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
       </div>) },
     { id: "budget", label: "Budget", value: budgetLabel, testid: "filter-budget", body: (
       <div>
-        <p className="text-[11px] font-semibold text-ink-muted mb-1.5">Budget type</p>
-        <div role="radiogroup" aria-label="Budget type" className="flex flex-wrap gap-2">
-          {["family", "per_child"].map((b) => <Pill key={b} role="radio" active={criteria.budget_type === b} onClick={() => set({ budget_type: b })} testid={`budget-${b}`}>{b === "family" ? "Whole family" : "Per child"}</Pill>)}
+        <p className="text-[11px] font-semibold text-ink-muted mb-1.5">{t("Budget type")}</p>
+        <div role="radiogroup" aria-label={t("Budget type")} className="flex flex-wrap gap-2">
+          {["family", "per_child"].map((b) => <Pill key={b} role="radio" active={criteria.budget_type === b} onClick={() => set({ budget_type: b })} testid={`budget-${b}`}>{b === "family" ? t("Whole family") : t("Per child")}</Pill>)}
         </div>
-        <label htmlFor="budget-amount" id="budget-amount-label" className="block text-[11px] font-semibold text-ink-muted mt-3 mb-1.5">{criteria.budget_type === "per_child" ? "Amount per child ($, optional)" : "Total family amount ($, optional)"}</label>
+        <label htmlFor="budget-amount" id="budget-amount-label" className="block text-[11px] font-semibold text-ink-muted mt-3 mb-1.5">{criteria.budget_type === "per_child" ? t("Amount per child ($, optional)") : t("Total family amount ($, optional)")}</label>
         <input id="budget-amount" data-testid="budget-amount-input" type="text" inputMode="decimal" autoComplete="off" aria-labelledby="budget-amount-label" aria-invalid={!!budgetError} aria-describedby={budgetError ? "budget-error" : undefined} value={budgetDraft}
           onChange={onBudget}
           placeholder={criteria.budget_type === "per_child" ? "e.g. 40" : "e.g. 150"} className={`w-full h-11 px-4 rounded-full border bg-white focus:border-brand outline-none text-sm ${budgetError ? "border-red-400" : "border-line"}`} />
-        {budgetError ? <p id="budget-error" role="alert" data-testid="budget-error" className="text-xs font-semibold text-red-600 mt-1.5">{budgetError}</p> : <p className="text-xs text-ink-muted mt-1.5">Optional. Leave blank for no budget limit; $0 is allowed.</p>}
+        {budgetError ? <p id="budget-error" role="alert" data-testid="budget-error" className="text-xs font-semibold text-red-600 mt-1.5">{budgetError}</p> : <p className="text-xs text-ink-muted mt-1.5">{t("Optional. Leave blank for no budget limit; $0 is allowed.")}</p>}
       </div>), beforeClose: budgetBeforeClose },
   ];
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" data-testid="shopping-for-strip">
-        <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">Shopping for:</span>
-        {selectedKids.length === 0 && <span className="text-sm text-gold-text font-semibold" data-testid="shopping-for-none">no child selected</span>}
+        <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">{t("Shopping for:")}</span>
+        {selectedKids.length === 0 && <span className="text-sm text-gold-text font-semibold" data-testid="shopping-for-none">{t("no child selected")}</span>}
         {selectedKids.map((c) => <span key={c.id} data-testid={`shopping-for-chip-${c.id}`} className="inline-flex items-center gap-1 h-8 px-3 rounded-full bg-blush text-brand text-xs font-bold border border-brand/30"><Check size={12} /> {c.nickname}</span>)}
-        <button type="button" onClick={() => setOpenId("whom")} data-testid="shopping-for-edit" className="h-8 px-3 rounded-full text-xs font-semibold text-brand hover:bg-blush/60 inline-flex items-center gap-1 transition-colors"><Pencil size={12} /> Edit</button>
+        <button type="button" onClick={() => setOpenId("whom")} data-testid="shopping-for-edit" className="h-8 px-3 rounded-full text-xs font-semibold text-brand hover:bg-blush/60 inline-flex items-center gap-1 transition-colors"><Pencil size={12} /> {t("Edit")}</button>
       </div>
       <div className="bg-white rounded-3xl border border-line shadow-sm p-4 md:p-5" data-testid="family-filter-panel" id="family-filter-panel">
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4" data-testid="filter-grid">
@@ -427,20 +433,20 @@ export function FamilyFilterPanel({ criteria, setCriteria, family, user, selectW
         </div>
         <div className="mt-4 rounded-3xl border border-line bg-cream/35 p-3 md:p-4" data-testid="family-colors-open">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">Colors</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">{t("Colors")}</p>
             <span className="text-xs font-semibold text-ink-soft capitalize" data-testid="family-colors-value">{colorText}</span>
           </div>
           <RainbowColorPicker value={criteria.colors || []} onChange={(colors) => set({ colors })} />
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3" data-testid="row-actions">
           <button type="button" onClick={onBuild} disabled={loading || audienceZero || criteria.child_ids.length === 0} data-testid="build-match-btn" className="h-12 px-7 rounded-full bg-brand text-white font-bold hover:bg-brand-hover active:scale-[0.98] transition-all inline-flex items-center gap-2 disabled:opacity-60 w-full sm:w-auto justify-center">
-            {loading ? "Finding sets…" : <><Editable id="deals.build-btn">Find Matching Sets</Editable> <ArrowRight size={18} /></>}
+            {loading ? t("Finding sets…") : <><Editable id="deals.build-btn">{t("Find Matching Sets")}</Editable> <ArrowRight size={18} /></>}
           </button>
           <button type="button" onClick={onSave} disabled={saving || audienceZero || criteria.child_ids.length === 0} data-testid="save-search-btn-builder" className="h-11 px-5 rounded-full border border-brand/40 text-brand bg-white font-semibold text-sm hover:bg-blush/50 transition-colors inline-flex items-center gap-2 disabled:opacity-60 w-full sm:w-auto justify-center">
-            <BookmarkPlus size={16} /> {saving ? "Saving…" : "Save search"}
+            <BookmarkPlus size={16} /> {saving ? t("Saving…") : t("Save search")}
           </button>
-          <button type="button" onClick={onReset} data-testid="filters-reset" title="Back to the defaults: All the children · Weekday · All seasons · Any brand · no budget" className="h-11 px-3 rounded-full text-ink-muted text-sm font-semibold hover:text-brand inline-flex items-center gap-1.5 transition-colors"><RotateCcw size={14} /> Reset to defaults</button>
-          {criteria.child_ids.length === 0 && !audienceZero && <p className="basis-full text-xs text-gold-text font-semibold" data-testid="no-child-note">Pick at least one child under Shopping for before searching.</p>}
+          <button type="button" onClick={onReset} data-testid="filters-reset" title="Back to the defaults: All the children · Weekday · All seasons · Any brand · no budget" className="h-11 px-3 rounded-full text-ink-muted text-sm font-semibold hover:text-brand inline-flex items-center gap-1.5 transition-colors"><RotateCcw size={14} /> {t("Reset to defaults")}</button>
+          {criteria.child_ids.length === 0 && !audienceZero && <p className="basis-full text-xs text-gold-text font-semibold" data-testid="no-child-note">{t("Pick at least one child under Shopping for before searching.")}</p>}
         </div>
       </div>
     </div>
