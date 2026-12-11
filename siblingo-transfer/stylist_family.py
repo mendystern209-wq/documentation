@@ -106,6 +106,9 @@ def families_of(p: dict) -> list:
     return [str(main[0]["family"])] if main else []
 
 
+MONTH_SIZE_RE = re.compile(r"^\s*\d+\s*(?:m|mo|months)\b", re.I)
+
+
 def roles_of(p: dict) -> set:
     ds = set(p.get("departments") or [])
     roles = set()
@@ -113,8 +116,15 @@ def roles_of(p: dict) -> set:
         roles.add("Girls")
     if ds & {"Boys"}:
         roles.add("Boys")
-    if ds & {"Baby"}:
+    if ds & {"Baby", "Layette"}:
         roles.add("Baby")
+    if not roles:
+        # Month-size evidence is merchant evidence: a piece sold ONLY in month sizes (3M/6M/9M...)
+        # is a baby garment by definition, whatever department tags the merchant forgot.
+        labels = [str(v.get("size") or "").strip() for v in (p.get("variants") or []) if v.get("size")]
+        monthy = [s for s in labels if MONTH_SIZE_RE.match(s) or MONTH_SIZE_RE.match(s.split("/")[0])]
+        if labels and len(monthy) == len(labels):
+            roles.add("Baby")
     if not roles and ds & {"Kids", "Children"}:
         g = (p.get("gender") or "").lower()
         if g == "girl":
@@ -170,9 +180,14 @@ def eligible(p: dict) -> bool:
         return False
     if not is_main_garment(p):
         return False
-    if not roles_of(p):
+    roles = roles_of(p)
+    if not roles:
         return False
-    if instock_sizes(p) < 3:
+    # Baby pieces are legitimately made in very few sizes (a layette often exists in one or two
+    # month sizes total) — the >=3 in-stock rule fits big-kid garments but permanently excludes
+    # honest newborn stock. Per-child exact-size matching still guards every checkout.
+    min_instock = 1 if roles == {"Baby"} else 3
+    if instock_sizes(p) < min_instock:
         return False
     if not min_price(p):
         return False
