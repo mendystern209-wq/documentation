@@ -435,12 +435,14 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
   const [notice, setNotice] = useState("");
   const [checkedVariant, setCheckedVariant] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [colorProduct, setColorProduct] = useState(null);
   async function openColorVariant(handle) {
+    // Tapping a color dot swaps the card itself into that color's listing — same position on the
+    // page, no search box, no popup. The other color is the merchant's own listing, so its image,
+    // exact sizes and prices come along with it; anything less would be untruthful.
     try {
       const { data } = await api.get("/lulu/catalog", { params: { q: handle, limit: 16 } });
       const hit = (data.products || []).find((x) => x.handle === handle);
-      if (hit) setColorProduct(hit);
+      if (hit) { setP(hit); setSelected(""); setCheckedVariant(""); setError(""); setNotice(""); }
     } catch (e) { /* network hiccup — leave the card as-is */ }
   }
   const [unavailableOpen, setUnavailableOpen] = useState(false);
@@ -515,7 +517,6 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
       </div>
     </div>}
     {detailsOpen && <ProductDetailsModal product={p} onClose={() => setDetailsOpen(false)} />}
-    {colorProduct && <ProductDetailsModal product={colorProduct} onClose={() => setColorProduct(null)} />}
   </article>;
 }
 
