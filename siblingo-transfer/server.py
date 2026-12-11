@@ -23,7 +23,7 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorGridFSBucket
 
 from db import db, client
-from auth import (auth_router, seed_admin, get_current_user, require_admin, require_admin_flexible,
+from auth import (auth_router, seed_admin, get_current_user, get_optional_user, require_admin, require_admin_flexible,
                   require_affiliate, has_premium_access, plan_status, trial_days_remaining, TRIAL_DAYS,
                   _parse_iso as _parse_dt, _decode_access_token)
 import ai as ai_mod
@@ -1138,6 +1138,10 @@ def _size_row_catalog_category(value: str) -> str:
         return key
     if key == "shoes":
         return "footwear"
+    # Legacy singular keys typed or imported before canonical plurals existed.
+    singular = {"top": "tops", "bottom": "bottoms", "dress": "dresses", "pajama": "pajamas", "sock": "socks", "outfit": "outfit_set"}
+    if key in singular:
+        return singular[key]
     return key
 
 
@@ -1169,7 +1173,7 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
         else:
             add(vals_universal, size)
 
-    direct_keys = ["size"]
+    direct_keys = [] if item_cat == "footwear" else ["size"]
     if item_cat == "tops":
         direct_keys.append("top_size")
     elif item_cat == "bottoms":
@@ -1177,6 +1181,7 @@ def _child_candidate_sizes(child: dict, item: Optional[dict] = None) -> list:
     elif item_cat == "dresses":
         direct_keys.append("dress_size")
     elif item_cat == "footwear":
+        # A generic clothing size must never satisfy a numeric shoe size. Footwear uses its own domain.
         direct_keys.append("shoe_size")
     elif not item:
         direct_keys.extend(["top_size", "bottom_size", "dress_size", "shoe_size"])
@@ -1333,12 +1338,108 @@ def _chart_covers(product: dict, idx: set) -> bool:
     return any((brand, d, ctype) in idx for d in depts if d)
 
 
+
+
+def _catalog_original_price_for_collection_item(item: dict):
+    """Exact compare-at evidence for a collection item, using the same merchant catalog row.
+    Returns None unless the item's current price lines up with variant evidence and the compare-at
+    amount is consistent. We never infer a sale percentage from unrelated sizes or stale rows."""
+    try:
+        from urllib.parse import urlparse
+        path = urlparse(str(item.get("canonical_url") or item.get("source_url") or item.get("url") or "")).path
+        if "/products/" not in path:
+            return None
+        handle = path.split("/products/", 1)[1].strip("/").split("/", 1)[0]
+        row = lulu_catalog.catalog_row(handle)
+        if not row:
+            return None
+        current_cents = int(round(float(item.get("price") or 0) * 100))
+        if current_cents <= 0:
+            return None
+        variants = row.get("variants") or []
+        def cents(value):
+            try:
+                return lulu_catalog.money_cents(value)
+            except (ValueError, ArithmeticError, TypeError):
+                return None
+        matching = [v for v in variants if cents(v.get("price")) == current_cents]
+        pool = matching or variants
+        compare_values = {cents(v.get("compare_at")) for v in pool if cents(v.get("compare_at"))}
+        current_values = {cents(v.get("price")) for v in pool if cents(v.get("price"))}
+        if len(compare_values) != 1 or len(current_values) != 1 or current_cents not in current_values:
+            return None
+        original = next(iter(compare_values))
+        return round(original / 100, 2) if original > current_cents else None
+    except Exception:
+        return None
+
+
+# Owner-reviewed visual exactness gate for merchant family groups. A merchant "related" or
+# family tag proves coordination, not exactness: Exact Match stays only where review shows the
+# same recognizable fabric/print/color story across the required pieces without contrasting
+# trims/graphics that make one piece merely coordinate. Unreviewed or visually mixed groups are
+# conservatively publicized as Coordinating rather than overclaiming.
+def _normalized_group_color(value: str) -> str:
+    color = re.sub(r"[^a-z0-9]", "", str(value or "").casefold())
+    return {"rovalblue": "royalblue", "offwhite": "offwhite"}.get(color, color)
+
+
+_LULU_VISUALLY_EXACT_GROUPS = {
+    ("52g35", "palebluedenim"),  # same pale-blue denim cloth across pieces
+    ("52g6", "denim"),  # same striped denim cloth across boy/girl bottoms
+    ("53g70", "grey"),  # same grey plaid fabric across pieces
+    ("54g10", "mint"),  # same mint woven fabric across pieces
+    ("55g2", "deepnavyblack"),  # same polka-dot print across pieces
+    ("55g24", "beigeplaid"),  # same beige plaid fabric across pieces
+    ("55g25", "brown"),  # same brown corduroy across pieces
+    ("55g3", "teal"),  # same teal cloth across pieces
+    ("55g51", "black"),  # same black stretch velvet across pieces
+    ("55g51", "offwhite"),  # same off-white stretch velvet across pieces
+    ("55g51", "royalblue"),  # same royal-blue stretch velvet across pieces
+    ("55g55", "navy"),  # same navy brushed sherpa across pieces
+    ("55g55", "offwhite"),  # same off-white brushed sherpa across pieces
+}
+
+
+def curated_collection_match_type(coll: dict) -> str:
+    raw = _canon_format(coll.get("match_type"))
+    if raw != "exact_match":
+        return raw
+    details = coll.get("evidence_detail") or []
+    tags = {str(d.get("related_tag") or "").strip().casefold() for d in details if isinstance(d, dict)}
+    colors = {_normalized_group_color(d.get("colour") or d.get("colour_display")) for d in details if isinstance(d, dict)}
+    tags.discard("")
+    colors.discard("")
+    if len(tags) == 1 and len(colors) == 1 and (next(iter(tags)), next(iter(colors))) in _LULU_VISUALLY_EXACT_GROUPS:
+        return "exact_match"
+    return "coordinating"
+
+
+def _collection_bargain_metrics(items: list, current_total: float):
+    if not items or current_total is None:
+        return {}
+    original_total = 0.0
+    for it in items:
+        original = _catalog_original_price_for_collection_item(it)
+        if original is None:
+            return {"bargain_evidence_complete": False}
+        original_total += original
+    if original_total <= float(current_total or 0):
+        return {"bargain_evidence_complete": False}
+    return {
+        "bargain_evidence_complete": True,
+        "main_original_total": round(original_total, 2),
+        "main_discount_amount": round(original_total - float(current_total), 2),
+        "main_discount_percent": round((original_total - float(current_total)) / original_total * 100, 1),
+    }
+
 async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     """Enriched collection card. Prices show only when every included item is present & priced
     (else 'Price confirmation needed'); 'Fits [child]' only when every relevant item is Sizing
     Approved; coverage states exactly who is / isn't covered. Image is a per-collection collage
     built from the set's own verified product images (never a shared generic hero)."""
     coll = clean(coll)
+    coll["match_type"] = curated_collection_match_type(coll)
     coll["occasions"] = catalog_ingest.occasions_of(coll)
     item_ids = coll.get("item_ids") or []
     items = [pmap[i] for i in item_ids if i in pmap]
@@ -1353,6 +1454,7 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     chart_idx = await _approved_chart_index()
     for it in items:
         it["chart_covered"] = _chart_covers(it, chart_idx)
+        it["optional"] = _is_accessory(it)
         rc = it.get("retailer_check") or {}
         it["destination_ok"] = rc.get("status") != "destination_invalid" and bool(re.match(r"^https?://", str(it.get("canonical_url") or it.get("source_url") or "")))
         it["verified_at"] = rc.get("at") if rc.get("status") == "verified" else None  # honest per-piece retailer verification time
@@ -1362,23 +1464,34 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
     honest_last_verified = min(verified_ats) if items and len(verified_ats) == len(items) else None
     chart_ct = sum(1 for it in items if it.get("sizing_approved") and it.get("chart_covered"))
     sizing_status = "full" if (product_count and chart_ct == product_count) else ("partial" if sizing_ct else "none")
-    collage = [{"name": it.get("name", ""), "image": _safe_item_image(it)} for it in items[:4]]
+    collage = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in items[:4]]
     # Truthful, SEPARATE counts (never call 3 placements "3 products" when two children reuse one variant).
     mains = [it for it in items if not _is_accessory(it)]
     extras = [it for it in items if _is_accessory(it)]
     _variant = lambda it: it.get("retailer_variant_id") or f"{it.get('canonical_url') or it.get('id')}|{it.get('size') or ''}"
     _parent = lambda it: it.get("retailer_product_id") or it.get("retailer_handle") or it.get("canonical_url") or it.get("id")
+    def extra_applicable(it):
+        if not (isinstance(it.get("price"), (int, float)) and it.get("price") > 0 and not _item_dead(it)):
+            return False
+        if not target_children:
+            return True
+        return any(_child_qualifies(ch, it, True)[0] for ch in target_children)
+
+    applicable_extras = [it for it in extras if extra_applicable(it)]
     counts = {
         "placement_count": product_count,
         "main_outfit_count": len(mains),
         "extras_count": len(extras),
+        "extras_applicable_count": len(applicable_extras),
         "distinct_variant_count": len({_variant(it) for it in items}),
         "distinct_parent_count": len({_parent(it) for it in items}),
         "family_member_count": len({(it.get("family_member") or "").strip().lower() for it in mains if (it.get("family_member") or "").strip()}),
         "main_outfit_total": round(sum(float(it.get("price") or 0) for it in mains), 2),
         "extras_total": round(sum(float(it.get("price") or 0) for it in extras), 2),
+        "extras_applicable_total": round(sum(float(it.get("price") or 0) for it in applicable_extras), 2),
         "all_items_required": len(extras) == 0,
     }
+    counts.update(_collection_bargain_metrics(mains, counts["main_outfit_total"]))
 
     per_child, covered, missing, fits = [], [], [], []
     coverage_total = 0.0
@@ -1453,9 +1566,16 @@ async def build_deal_view(coll: dict, pmap: dict, target_children: list):
         selected_items = [by_id.get(str(r.get("product_id"))) for r in selected_rows]
         selected_items = [it for it in selected_items if it]
         if selected_items:
-            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it)} for it in selected_items[:4]]
+            selected_ids = {str(it.get("id")) for it in selected_items}
+            visual_items = list(selected_items) + [it for it in extras if str(it.get("id")) not in selected_ids]
+            card["selected_collage"] = [{"name": it.get("name", ""), "image": _safe_item_image(it), "optional": _is_accessory(it)} for it in visual_items[:4]]
             card["selected_piece_count"] = len(selected_rows)
             card["selected_total_price"] = cov["total_price"]
+        if cov["total_price"] is not None:
+            card["selected_optional_extras_count"] = len(applicable_extras)
+            card["selected_optional_extra_ids"] = [str(it.get("id")) for it in applicable_extras]
+            card["selected_optional_extras_total"] = round(sum(float(it.get("price") or 0) for it in applicable_extras), 2)
+            card["selected_with_optional_total_price"] = round(cov["total_price"] + sum(float(it.get("price") or 0) for it in applicable_extras), 2)
     return card
 
 
@@ -1492,7 +1612,7 @@ async def list_collections(request: Request, occasion: Optional[str] = None, who
     sc = _season_clause(season)
     if sc:
         q.update(sc)
-    colls = await db.collections.find(q).to_list(200)
+    colls = await db.collections.find(q).to_list(1000)
     pmap = await product_map()
     user = await get_optional_user(request)
     targets = []
@@ -1645,6 +1765,8 @@ def _finishing_analysis(items: list, data: "MatchInput", targets: list = None) -
 
 
 def _is_accessory(item: dict) -> bool:
+    if item.get("optional"):
+        return True  # merchant-coordinated extras never satisfy required main-outfit coverage
     cat = (item.get("category") or item.get("clothing_type") or "").strip().lower()
     return cat in _ACCESSORY_CATS
 
@@ -1718,6 +1840,18 @@ def _main_color_families(item: dict) -> list:
     return [str(main[0]["family"])] if main else []
 
 
+_COLOR_ACCESSORY_CATS = {"shoes", "footwear", "socks", "tights", "hair", "hair accessory", "hair accessories",
+                         "jewelry", "tie", "bow tie", "belt", "bag", "accessory", "accessories", "hat", "headband", "headbands"}
+
+
+def _color_main_garment(item: dict) -> bool:
+    """Selected family colors must be proven by the main clothing pieces, not by small finishing accessories."""
+    if item.get("listing_class") == "main_outfit":
+        return True
+    cat = str(item.get("category") or item.get("clothing_type") or "").strip().casefold()
+    return cat not in _COLOR_ACCESSORY_CATS
+
+
 def _view_has_selected_colors(view: dict, selected: list) -> bool:
     wanted = []
     for raw in selected or []:
@@ -1728,7 +1862,8 @@ def _view_has_selected_colors(view: dict, selected: list) -> bool:
         return True
     present = set()
     for item in view.get("items") or []:
-        present.update(_main_color_families(item))
+        if _color_main_garment(item):
+            present.update(_main_color_families(item))
     return all(any(item_search.same_color_family(family, wanted_color) for family in present) for wanted_color in wanted)
 
 
@@ -1739,7 +1874,7 @@ async def _collection_view(c: dict, pmap: dict, targets: list, data: "MatchInput
         return None  # only admin-approved collections surface in the finder
     # 3. PRIMARY is a hard filter: Exact Match vs Coordinating (legacy 'complete_collection' reads as coordinating).
     want = _canon_format(data.match_type)
-    coll_fmt = _canon_format(c.get("match_type"))
+    coll_fmt = curated_collection_match_type(c)
     if coll_fmt != want:
         return None
     # Legacy Color Relationship refinement (coordinating only). Never weakens the primary.
@@ -1808,7 +1943,7 @@ async def _match_core(children: list, data: MatchInput, user: Optional[dict]):
     # Several occasions = the set must be labelled appropriate for EVERY selected occasion (owner rule).
     sel, bad = catalog_ingest.parse_occasions(data.occasions or data.occasion)
     if not sel or bad:
-        raise HTTPException(400, "Unknown occasion. Choose Weekday, School, Shabbos, Wedding/Formal, Yom Tov, Family Photos or Pajamas — Season is a separate filter.")
+        raise HTTPException(400, "Unknown occasion. Choose Weekday, School, Shabbos, Wedding/Formal, Yom Tov or Pajamas — Season is a separate filter.")
     if "pajamas" in sel and len(sel) > 1:
         raise HTTPException(400, "Pajamas is its own occasion — a pajama set is never labelled for Shabbos, school or any other occasion, so it cannot be combined.")
     if data.specific_brand and data.brands and user is not None:
@@ -1823,7 +1958,7 @@ async def _match_core(children: list, data: MatchInput, user: Optional[dict]):
     style = (data.sleepwear_style or "").lower()
     if style and style not in sleepwear.SLEEPWEAR_PREFS:
         raise HTTPException(400, "Sleepwear style must be nightgown, pajama_set or either.")
-    colls = await db.collections.find(q).to_list(200)
+    colls = await db.collections.find(q).to_list(1000)
     pmap = await product_map()
     results, above, unknown = [], [], []
     for c in colls:
@@ -1953,6 +2088,99 @@ async def track_click(data: ClickInput, user: dict = Depends(get_current_user)):
         "retailer": data.retailer, "clicked_at": now_iso(),
     })
     return {"ok": True}
+
+
+def _subid_value(value: str, fallback: str, limit: int = 80) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.:-]+", "-", str(value or "").strip()).strip("-")[:limit]
+    return cleaned or fallback
+
+
+def _impact_click_target(base_url: str, click_id: str, surface: str, product_id: str) -> str:
+    """Attach non-PII Impact Sub IDs to the exact partner tracking URL. subId1 is only a Siblingo click/referral id;
+    internal database rows are required to connect it back to a signed-in shopper. No customer or child data is sent."""
+    parts = urlparse(base_url)
+    host = (parts.netloc or "").lower()
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if not parts.path.startswith("/c/") or not any(k.lower() == "intsrc" for k, _ in query):
+        raise HTTPException(400, "Stored partner URL is not a valid Impact tracking link")
+    if not (host.endswith("sjv.io") or host.endswith("impact.com") or host.endswith("evyy.net") or host.endswith("pxf.io") or host.endswith("ojrq.net")):
+        raise HTTPException(400, "Stored partner URL is not on a recognized Impact tracking domain")
+    blocked = {"subid1", "subid2", "subid3", "sharedid"}
+    query = [(k, v) for k, v in query if k.lower() not in blocked]
+    query.extend([
+        ("subId1", click_id),
+        ("subId2", _subid_value(surface, "catalog", 40)),
+        ("subId3", _subid_value(product_id, "partner-product", 80)),
+    ])
+    return urlunparse(parts._replace(query=urlencode(query)))
+
+
+@api.get("/partner-click/{product_id}")
+async def partner_click(product_id: str, request: Request, size: Optional[str] = None, surface: str = "catalog", collection_id: Optional[str] = None,
+                        user: Optional[dict] = Depends(get_optional_user)):
+    """First-party outbound click for exact Impact partner products. It creates a pseudonymous referral id, stores the
+    internal attribution facts Siblingo is allowed to keep, then redirects with only non-PII Impact Sub IDs."""
+    await ratelimit.hit("partner_click_ip", ratelimit.client_ip(request), 120, 3600, "Too many store openings from this connection. Please try again later.")
+    product = await db.products.find_one({"id": product_id, "approved": True, "hidden": {"$ne": True}, "is_test": {"$ne": True}, "test_only": {"$ne": True},
+                                         "image_approved": True, "price_verified": True, "link_verified": True,
+                                         "status": {"$nin": ["draft", "archived", "rejected"]}, "review_status": {"$ne": "rejected"}})
+    if not product or product.get("affiliate_network") != "Impact":
+        raise HTTPException(404, "Partner product not found")
+    variants = product.get("variants") or []
+    def partner_variant_available(v):
+        if "available" in v:
+            return v.get("available") is True
+        return v.get("availability") == "in_stock"
+    wanted = str(size or "").strip().casefold()
+    selected = None
+    if wanted:
+        selected = next((v for v in variants if str(v.get("size") or "").strip().casefold() == wanted), None)
+        if not selected:
+            raise HTTPException(404, "Exact partner size not found")
+        if not partner_variant_available(selected):
+            raise HTTPException(409, "Exact partner size is not available")
+    elif len(variants) == 1:
+        selected = variants[0]
+        if not partner_variant_available(selected):
+            raise HTTPException(409, "Exact partner size is not available")
+    else:
+        selected = next((v for v in variants if v.get("sku") == product.get("sku") and partner_variant_available(v)), None) or next((v for v in variants if partner_variant_available(v)), None)
+        if variants and not selected:
+            raise HTTPException(409, "No exact partner size is currently available")
+    target = (selected or {}).get("affiliate_url") or product.get("affiliate_url")
+    if not target:
+        raise HTTPException(404, "Exact partner tracking link unavailable")
+    click_id = f"pc{uuid.uuid4().hex[:24]}"
+    session_id = request.cookies.get("siblingo_partner_session") or ""
+    if not re.fullmatch(r"ps[A-Za-z0-9]{16,40}", session_id):
+        session_id = f"ps{secrets.token_hex(12)}"
+    final_target = _impact_click_target(target, click_id, surface, product_id)
+    await db.affiliate_clicks.insert_one({
+        "id": click_id, "attribution_kind": "impact_partner_click", "product_id": product_id,
+        "retailer": product.get("retailer") or product.get("merchant") or "PatPat", "affiliate_network": "Impact",
+        "size": (selected or {}).get("size") or size or "", "sku": (selected or {}).get("sku") or product.get("sku") or "",
+        "surface": _subid_value(surface, "catalog", 40), "collection_id": collection_id or "", "partner_session_id": session_id,
+        "user_id": str(user["_id"]) if user else "", "signed_in": bool(user),
+        "target_url": final_target, "canonical_url": product.get("canonical_url") or product.get("source_url") or "",
+        "clicked_at": now_iso(), "created_at": now_iso(),
+    })
+    redirect = RedirectResponse(url=final_target, status_code=302)
+    redirect.set_cookie("siblingo_partner_session", session_id, max_age=30 * 24 * 3600, httponly=True, secure=True, samesite="lax")
+    return redirect
+
+
+@api.post("/partner-session/claim")
+async def claim_partner_session(request: Request, user: dict = Depends(get_current_user)):
+    """Attach the browser's pseudonymous partner-click session to the now-signed-in account. This stays internal;
+    merchants still receive only the non-PII click id in subId1."""
+    session_id = request.cookies.get("siblingo_partner_session") or ""
+    if not re.fullmatch(r"ps[A-Za-z0-9]{16,40}", session_id):
+        return {"ok": True, "claimed": 0}
+    result = await db.affiliate_clicks.update_many(
+        {"attribution_kind": "impact_partner_click", "partner_session_id": session_id, "user_id": ""},
+        {"$set": {"user_id": str(user["_id"]), "signed_in": True, "claimed_at": now_iso()}},
+    )
+    return {"ok": True, "claimed": result.modified_count}
 
 
 class DealViewInput(BaseModel):
@@ -2248,7 +2476,7 @@ async def public_deals():
     GET /collections, served WITHOUT authentication so the signed-out storefront and every public
     endpoint expose one identical approved catalog (no second/showcase source). Personalized per-child
     coverage is only added for signed-in visitors on /collections."""
-    colls = await db.collections.find({"approved": {"$ne": False}, **NOT_TEST, **LIVE_COLLECTION}).to_list(200)
+    colls = await db.collections.find({"approved": {"$ne": False}, **NOT_TEST, **LIVE_COLLECTION}).to_list(1000)
     pmap = await product_map()
     out = []
     for c in colls:
@@ -2755,7 +2983,10 @@ async def create_saved_search(data: SavedSearchInput, user: dict = Depends(get_c
     if data.sms_alerts and (not user.get("phone_verified") or user.get("phone_verified_number") != phone):
         raise HTTPException(400, "Verify this mobile number in Know Me before turning on text alerts.")
     sig = _search_signature(kind, data.filters)
-    existing = await db.saved_searches.find_one({"user_id": str(user["_id"]), "signature": sig})
+    # Legacy rows may predate stored signatures; compare their normalized filters too so an old
+    # equivalent watch cannot keep spawning duplicate active rows.
+    existing_rows = await db.saved_searches.find({"user_id": str(user["_id"]), "kind": kind}).to_list(200)
+    existing = next((s for s in existing_rows if (s.get("signature") or _search_signature(kind, s.get("filters") or {})) == sig), None)
     if existing:
         return {**_saved_search_public(existing), "duplicate": True}
     email_opt_in = bool(user.get("email_alerts_default")) if data.email_alerts is None else bool(data.email_alerts)
@@ -2937,7 +3168,7 @@ async def generate_collection_alerts_for_search(user_id: str, search: dict):
         q = {"id": watch, **LIVE_COLLECTION}  # price watch: this one collection only; every other rule still applies below
         if f.get("watch_child_ids"):
             targets = [c for c in children if c.get("id") in f["watch_child_ids"]]  # exact family selection saved with the watch
-    colls = await db.collections.find(q).to_list(200)
+    colls = await db.collections.find(q).to_list(1000)
     # Alerts must satisfy the saved format, Specific-Brand mode, coverage and budget — reuse the
     # exact same evaluator as live search so a saved brand-mode is never quietly ignored.
     data = _mk_match_input(f)
@@ -3040,7 +3271,7 @@ def _safe_saved_budget(value) -> Optional[float]:
 
 async def _standout_collection_view(c: dict, pmap: dict, targets: list, budget_type: str = "family", budget_amount: Optional[float] = None, finishing_pieces: Optional[List[str]] = None) -> Optional[dict]:
     data = MatchInput(
-        whom="everyone", occasion=c.get("occasion") or "pajamas", match_type=_canon_format(c.get("match_type")),
+        whom="everyone", occasion=c.get("occasion") or "pajamas", match_type=curated_collection_match_type(c),
         complete_the_look=True, finishing_pieces=finishing_pieces or [], budget_type=budget_type or "family", budget_amount=budget_amount,
     )
     return await _collection_view(c, pmap, targets, data, enforce_budget=False)
@@ -3221,7 +3452,7 @@ async def run_standout_find_digests(force: bool = False) -> dict:
     out = {"sent": 0, "in_app": 0, "emails": 0, "users": 0, "no_targets": 0, "no_standout": 0, "deferred": 0}
     pmap = await product_map()
     eligibility_products = {p["id"]: p async for p in db.products.find({}, {"_id": 0, "id": 1, "status": 1, "availability": 1, "hidden": 1, "demo": 1, "test_only": 1, "approved": 1})}
-    colls = await db.collections.find({"approved": {"$ne": False}, "content_approved": True, **NOT_TEST, **LIVE_COLLECTION}).to_list(200)
+    colls = await db.collections.find({"approved": {"$ne": False}, "content_approved": True, **NOT_TEST, **LIVE_COLLECTION}).to_list(1000)
     interest_users = {}
     async for x in db.loved_deals.find({}, {"collection_id": 1, "user_id": 1}):
         if x.get("collection_id") and x.get("user_id"):
@@ -3340,7 +3571,7 @@ def _mk_match_input(f: dict) -> "MatchInput":
 
 async def _why_not(coll: dict, pmap: dict, targets: list, data: "MatchInput") -> dict:
     """Plain-language reason when _collection_view rejected a collection for a saved search."""
-    want, have = _canon_format(data.match_type), _canon_format(coll.get("match_type"))
+    want, have = _canon_format(data.match_type), curated_collection_match_type(coll)
     if want != have:
         return {"reason": "style", "detail": f"This collection is a {have.replace('_', ' ')} set; the saved search asks for {want.replace('_', ' ')}."}
     view = await build_deal_view(clean(coll), pmap, targets)
@@ -3422,6 +3653,7 @@ async def _refresh_collection_alerts():
 
 
 merchants.AFTER_SYNC_HOOK = _refresh_collection_alerts  # scheduled merchant sync → same saved-watch evaluator (in-app only)
+lulu_catalog.AFTER_BULK_REFRESH_HOOK = _refresh_collection_alerts  # direct Shopify inventory/sale changes use the same evaluator
 
 
 async def run_sales_scan_and_evaluate(retailers=None) -> dict:
@@ -4705,6 +4937,191 @@ async def affiliate_redirect(sid: str, request: Request):
     })
     await db.sales.update_one({"id": sid}, {"$inc": {"clicks": 1}})
     return RedirectResponse(url=target, status_code=302)
+
+
+def _impact_reporting_credentials() -> tuple:
+    raw = (os.environ.get("IMPACT_PATPAT_REPORTING_BASIC") or "").strip()
+    if ":" not in raw:
+        raise HTTPException(503, "Impact reporting credential is not configured")
+    sid, token = raw.split(":", 1)
+    if not sid.strip() or not token.strip():
+        raise HTTPException(503, "Impact reporting credential is incomplete")
+    return sid.strip(), token.strip()
+
+
+def _impact_report_date(value: str, name: str) -> str:
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        raise HTTPException(422, f"{name} must use YYYY-MM-DD")
+
+
+def _decimal_or_zero(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+@api.post("/admin/impact/reconcile")
+async def reconcile_impact_actions(start: str, end: str, admin: dict = Depends(require_admin)):
+    """Admin-only Impact/PatPat action reconciliation. The API credential stays in server env; only non-secret action
+    facts are stored. subId1 is the pseudonymous first-party click id created by /partner-click and is joined internally."""
+    start = _impact_report_date(start, "start")
+    end = _impact_report_date(end, "end")
+    if start > end:
+        raise HTTPException(422, "start must be on or before end")
+    if (datetime.strptime(end, "%Y-%m-%d") - datetime.strptime(start, "%Y-%m-%d")).days > 45:
+        raise HTTPException(422, "Impact reporting ranges cannot exceed 45 days")
+    sid, token = _impact_reporting_credentials()
+    url = f"https://api.impact.com/Mediapartners/{sid}/Reports/mp_action_listing_fast"
+    records = []
+    async with httpx.AsyncClient(timeout=45) as client_http:
+        page = 1
+        while page <= 20:
+            resp = await client_http.get(url, params={"START_DATE": start, "END_DATE": end, "Page": page}, auth=(sid, token), headers={"Accept": "application/json"})
+            if resp.status_code >= 400:
+                raise HTTPException(502, f"Impact report request failed with status {resp.status_code}")
+            payload = resp.json() or {}
+            records.extend(payload.get("Records") or [])
+            try:
+                num_pages = int(payload.get("@numpages") or 1)
+            except (TypeError, ValueError):
+                num_pages = 1
+            if page >= max(1, num_pages):
+                break
+            page += 1
+    now = now_iso()
+    matched = missing_click = missing_subid = 0
+    payout_pending = payout_approved = payout_reversed = sale_total = 0.0
+    action_ids = []
+    for rec in records:
+        action_id = str(rec.get("action_id") or "").strip()
+        if not action_id:
+            continue
+        action_ids.append(action_id)
+        click_id = str(rec.get("Subid1") or "").strip()
+        click = await db.affiliate_clicks.find_one({"id": click_id, "attribution_kind": "impact_partner_click"}) if click_id else None
+        if click:
+            matched += 1
+        elif click_id:
+            missing_click += 1
+        else:
+            missing_subid += 1
+        status = str(rec.get("Status") or "").upper()
+        payout = _decimal_or_zero(rec.get("Payout"))
+        sale_amount = _decimal_or_zero(rec.get("sale_amount"))
+        sale_total += sale_amount
+        if status == "APPROVED":
+            payout_approved += payout
+        elif status == "REVERSED":
+            payout_reversed += payout
+        else:
+            payout_pending += payout
+        doc = {
+            "action_id": action_id, "network": "Impact", "retailer": rec.get("Campaign") or "PatPat",
+            "action_date": rec.get("action_date") or "", "status": status, "status_detail": rec.get("status_detail") or "",
+            "sale_amount": sale_amount, "payout": payout, "tax": _decimal_or_zero(rec.get("Tax")),
+            "subid1": click_id, "subid2": rec.get("Subid2") or "", "subid3": rec.get("Subid3") or "",
+            "sharedid": rec.get("Sharedid") or "", "action_tracker": rec.get("action_tracker") or "",
+            "click_matched": bool(click), "click_missing": bool(click_id and not click), "subid_missing": not bool(click_id),
+            "last_reconciled_at": now,
+        }
+        if click:
+            doc.update({"click_id": click["id"], "product_id": click.get("product_id"), "sku": click.get("sku"), "size": click.get("size"),
+                        "surface": click.get("surface"), "collection_id": click.get("collection_id"), "partner_session_id": click.get("partner_session_id") or "",
+                        "user_id": click.get("user_id") or ""})
+        await db.affiliate_network_actions.update_one({"network": "Impact", "action_id": action_id}, {"$set": doc}, upsert=True)
+    return {"ok": True, "start": start, "end": end, "actions": len(action_ids), "matched_clicks": matched,
+            "missing_click_rows": missing_click, "missing_subid_rows": missing_subid, "sale_amount_total": round(sale_total, 2),
+            "payout_pending": round(payout_pending, 2), "payout_approved": round(payout_approved, 2), "payout_reversed": round(payout_reversed, 2),
+            "reconciled_at": now}
+
+
+async def _purchase_feedback_items(action: dict) -> list:
+    clicks = []
+    session_id = action.get("partner_session_id") or ""
+    if session_id:
+        clicks = await db.affiliate_clicks.find({"attribution_kind": "impact_partner_click", "partner_session_id": session_id}).sort("clicked_at", 1).to_list(20)
+    if not clicks and action.get("click_id"):
+        click = await db.affiliate_clicks.find_one({"id": action["click_id"]})
+        clicks = [click] if click else []
+    rows = []
+    seen = set()
+    for click in clicks:
+        key = (click.get("product_id"), click.get("size"))
+        if key in seen:
+            continue
+        seen.add(key)
+        product = await db.products.find_one({"id": click.get("product_id")}, {"_id": 0, "name": 1, "retailer_title": 1})
+        title = (product or {}).get("name") or (product or {}).get("retailer_title") or "Partner item"
+        size = click.get("size") or "exact size chosen at the store"
+        rows.append(f"- {title} — {size}")
+        if len(rows) >= 4:
+            break
+    return rows or ["- Partner item — exact size chosen at the store"]
+
+
+@api.get("/admin/impact/summary")
+async def impact_reconciliation_summary(admin: dict = Depends(require_admin)):
+    rows = await db.affiliate_network_actions.find({"network": "Impact"}, {"_id": 0}).sort("action_date", -1).to_list(500)
+    def total_status(status):
+        return round(sum((r.get("payout") or 0) for r in rows if (r.get("status") or "").upper() == status), 2)
+    return {"actions": len(rows), "matched_clicks": sum(1 for r in rows if r.get("click_matched")),
+            "missing_click_rows": sum(1 for r in rows if r.get("click_missing")), "missing_subid_rows": sum(1 for r in rows if r.get("subid_missing")),
+            "sale_amount_total": round(sum((r.get("sale_amount") or 0) for r in rows), 2),
+            "payout_pending": total_status("PENDING"), "payout_approved": total_status("APPROVED"), "payout_reversed": total_status("REVERSED"),
+            "feedback_sent": sum(1 for r in rows if r.get("feedback_sent_at")),
+            "recent": rows[:50]}
+
+
+@api.post("/admin/impact/send-feedback")
+async def send_impact_purchase_feedback(limit: int = 20, admin: dict = Depends(require_admin)):
+    """Send one deduplicated transactional sizing-feedback request for matched Impact purchases. This is deliberately
+    reply-based v0: no child data is included, and replies stay inside Siblingo's own inbox."""
+    limit = max(1, min(int(limit or 20), 100))
+    query = {"network": "Impact", "click_matched": True, "user_id": {"$ne": ""}, "status": {"$in": ["PENDING", "APPROVED"]},
+             "$or": [{"feedback_sent_at": {"$exists": False}}, {"feedback_sent_at": None}]}
+    actions = await db.affiliate_network_actions.find(query).sort("action_date", 1).to_list(limit)
+    sent = duplicates = skipped = failed = 0
+    details = []
+    for action in actions:
+        uid = action.get("user_id") or ""
+        user = None
+        try:
+            user = await db.users.find_one({"_id": ObjectId(uid)})
+        except Exception:
+            user = None
+        if not user or not user.get("email"):
+            skipped += 1
+            details.append({"action_id": action.get("action_id"), "status": "missing_user_email"})
+            continue
+        items = "\n".join(await _purchase_feedback_items(action))
+        text = ("Hi,\n\n"
+                "Thank you for shopping through Siblingo. We would love to know how the sizing worked out.\n\n"
+                "Could you reply with one line for each item?\n"
+                f"{items}\n\n"
+                "Please include: too small / true to size / too large, and whether the quality was better than expected, as expected, or disappointing. "
+                "You can reply directly to this email.\n\n"
+                "Your answer helps Siblingo make size guidance more accurate. We never send children's measurements or private customer details to retailers.\n\n"
+                "Thank you,\nSiblingo")
+        rec = await email_service.send("purchase_feedback", user["email"], "How did the sizing work out?", text=text,
+                                       dedupe_key=f"impact-feedback-{action.get('action_id')}",
+                                       meta={"network": "Impact", "action_id": action.get("action_id"), "click_id": action.get("click_id")})
+        status = rec.get("status")
+        await db.affiliate_network_actions.update_one({"network": "Impact", "action_id": action.get("action_id")},
+                                                      {"$set": {"feedback_email_status": status, "feedback_email_attempted_at": now_iso(),
+                                                                **({"feedback_sent_at": now_iso()} if status in {"accepted", "duplicate"} else {})}})
+        if status == "accepted":
+            sent += 1
+        elif status == "duplicate":
+            duplicates += 1
+        elif status in {"disabled", "not_configured", "deferred"}:
+            skipped += 1
+        else:
+            failed += 1
+        details.append({"action_id": action.get("action_id"), "status": status})
+    return {"ok": True, "eligible": len(actions), "sent": sent, "duplicates": duplicates, "skipped": skipped, "failed": failed, "details": details}
 
 
 @api.get("/admin/affiliate/earnings")
@@ -6928,7 +7345,18 @@ def _child_is_baby(child: dict) -> bool:
     if "baby" in (child.get("type") or "").lower():
         return True
     age = _age_from_birthday(child.get("birthday") or "")
-    return age is not None and age <= 2
+    if age is not None:
+        return age <= 2
+    # Guests carry no birthday: a child entered in month sizes (3-6M, 18M, ...) is a baby.
+    for key in ("top_size", "bottom_size", "dress_size"):
+        v = str(child.get(key) or "").strip().lower()
+        if v and re.search(r"\d+m\b", v):
+            return True
+    for bs in child.get("brand_sizes") or []:
+        v = str(bs.get("size") or "").strip().lower()
+        if v and re.search(r"\d+m\b", v):
+            return True
+    return False
 
 
 def _product_size_bands(product: dict) -> tuple:
@@ -6937,7 +7365,7 @@ def _product_size_bands(product: dict) -> tuple:
         s = str(raw).strip().lower()
         if not s:
             continue
-        if "month" in s or re.search(r"(^|/|\s)\d+m\b", s) or re.search(r"(^|/)2(/|$)", s):
+        if "month" in s or re.search(r"\d+m\b", s) or re.search(r"(^|/)2(/|$)", s):
             baby = True
         if re.search(r"(^|/)([3-9]|1\d|2\d)(x)?(/|$)", s) or s in ("p", "xxs", "xs", "s", "m", "l", "xl"):
             kid = True
@@ -7334,8 +7762,10 @@ app.include_router(lulu_catalog.router)
 app.include_router(lulu_catalog.admin_router)
 import lulu_ingest  # noqa: E402
 import casual_ingest  # noqa: E402
+import chambray_ingest  # noqa: E402
 app.include_router(lulu_ingest.admin_router)
 app.include_router(casual_ingest.admin_router)
+app.include_router(chambray_ingest.admin_router)
 app.include_router(item_search.router)
 
 @app.on_event("startup")
