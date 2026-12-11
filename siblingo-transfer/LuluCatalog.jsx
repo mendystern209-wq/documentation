@@ -546,6 +546,7 @@ export function CatalogSectionTree({ tree, selected, onSelect, trailing }) {
     {(selected.lane || selected.section_world || selected.subcategory) && <div className="flex justify-end px-1 pb-1"><button type="button" onClick={() => choose("")} className="min-h-8 px-2 text-xs font-bold text-ink underline" data-testid="clear-catalog-section">{t("Clear section")}</button></div>}
     <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
       {trailing}
+      <span className="flex-1" aria-hidden="true" />
       {tree.map((lane) => {
         const active = selected.lane === lane.id;
         const open = openLane === lane.id;
@@ -742,7 +743,7 @@ export default function LuluCatalog() {
 
       {!filtersCollapsed && <>
       <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} trailing={<span className="flex shrink-0 items-center gap-x-2 pr-1">
-        <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`min-h-8 px-1 text-[11px] font-bold underline flex items-center gap-1 ${onlySaved ? "text-brand" : "text-ink"}`}><ShoppingBag size={13} className="inline" />{t("Saved")} ({saved.length})</button>
+        <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`min-h-8 px-1 text-[11px] font-bold underline flex items-center gap-1 ${onlySaved ? "text-brand" : "text-ink"}`}><ShoppingBag size={13} className="inline" />{saved.length}</button>
         <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} data-testid="catalog-clear-filters" className="min-h-8 px-1 underline text-[11px] font-bold text-ink">{t("Clear filters")}</button>
         <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-1 underline text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
       </span>} />
