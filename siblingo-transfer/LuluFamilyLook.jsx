@@ -11,6 +11,9 @@ export function loadFamilyLook() {
   } catch {}
   return [{id:"child-1",label:"Child 1",items:[]}];
 }
+export function saveFamilyLook(rows) {
+  try { localStorage.setItem(key, JSON.stringify(rows)); } catch {}
+}
 export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse}) {
   const [budget,setBudget] = useState(()=>{try{return localStorage.getItem(key+"-budget") || "";}catch{return "";}});
   useEffect(()=>{try{localStorage.setItem(key+"-budget",budget);}catch{}},[budget]);
