@@ -249,6 +249,29 @@ async def reload_catalog():
     LOG.info("Catalog loaded: lulu_seed=%s lulu_ingested=%s casual=%s public=%s curated=%s", len(SEED_PRODUCTS), len(extra), len(casual_extra), len(PUBLIC), len(CURATED))
     fam = None
     if os.environ.get("STARTUP_WRITES", "1").lower() not in {"0", "off", "false", "readonly"}:
+        # Catalog tag migration (2026-12-11): incremental merchant ingest never reclassifies existing
+        # products, so formalwear/dept rules added later never reach long-lived catalog docs. Re-derive
+        # the tags in memory on every load — idempotent, union-adds only, same evidence rules as ingest.
+        import re as _re_mig
+        _formal_re = _re_mig.compile(r"\b((?<!swim )suit|blazer|tuxedo|gown|dress shirt|formal|occasion dress|party dress|velvet|satin|taffeta|dress pants|dressy)\b", _re_mig.I)
+        _retagged = 0
+        _kids_expanded = 0
+        for _p in SHOPPABLE.values():
+            _occs = list(_p.get("occasions") or [])
+            if "wedding_formal" not in _occs:
+                _ev = " ".join([str(_p.get("merchant_product_type") or ""), " ".join(str(t) for t in (_p.get("merchant_tags") or [])), str(_p.get("title") or "")]).lower()
+                if "pajama" not in _ev and _formal_re.search(_ev):
+                    for _add in ("wedding_formal", "yom_tov", "shabbos", "weekday"):
+                        if _add not in _occs:
+                            _occs.append(_add)
+                    _p["occasions"] = _occs
+                    _retagged += 1
+            _ds = list(_p.get("departments") or [])
+            if _ds and all(d in ("Kids", "Children") for d in _ds):
+                _p["departments"] = sorted(set(_ds) | {"Boys", "Girls"})
+                _kids_expanded += 1
+        if _retagged or _kids_expanded:
+            LOG.warning("catalog tag migration: formalwear_retagged=%s kids_expanded=%s", _retagged, _kids_expanded)
         import lulu_family
         fam = await lulu_family.sync(SHOPPABLE)  # truthful cross-department family candidates → ordinary matching
         import casual_family
