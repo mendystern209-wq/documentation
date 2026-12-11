@@ -378,7 +378,13 @@ async def sync(shoppable: dict) -> dict:
     capped = []
     for m, rows in per_merchant.items():
         rows.sort(key=lambda row: row[0], reverse=True)
-        capped.extend(c for _, c in rows[:60])
+        main = rows[:60]
+        # Formal inventory is scarce and easily crowded out by large weekday sets; guarantee the
+        # strongest wedding_formal candidates survive the cap so dressy searches are never empty.
+        chosen = {id(c) for _, c in main}
+        wf_extra = [c for _, c in rows if id(c) not in chosen and "wedding_formal" in (c.get("occasions") or [])][:40]
+        capped.extend(c for _, c in main)
+        capped.extend(wf_extra)
 
     n_prod = 0
     keep = []
