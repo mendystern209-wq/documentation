@@ -531,7 +531,7 @@ export function countLabel(d, t = (s) => s) {
   return (d.removed_at_store ? `${base} · ${d.removed_at_store} ${t("no longer sold by the store (not shown)")}` : base) + incomplete;
 }
 
-export function CatalogSectionTree({ tree, selected, onSelect }) {
+export function CatalogSectionTree({ tree, selected, onSelect, trailing }) {
   const { t } = useI18n();
   const [openLane, setOpenLane] = useState(selected.lane || "");
   const [openWorld, setOpenWorld] = useState(selected.section_world || "");
@@ -544,7 +544,8 @@ export function CatalogSectionTree({ tree, selected, onSelect }) {
   const laneLabel = (label) => label === "Kids" ? t("Boys/Girls") : t(label);
   return <section className="rounded-2xl border border-line bg-cream/70 p-2.5" aria-label="Catalog sections" data-testid="catalog-section-tree">
     {(selected.lane || selected.section_world || selected.subcategory) && <div className="flex justify-end px-1 pb-1"><button type="button" onClick={() => choose("")} className="min-h-8 px-2 text-xs font-bold text-ink underline" data-testid="clear-catalog-section">{t("Clear section")}</button></div>}
-    <div className="flex gap-1.5 overflow-x-auto pb-2">
+    <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+      {trailing}
       {tree.map((lane) => {
         const active = selected.lane === lane.id;
         const open = openLane === lane.id;
@@ -715,7 +716,7 @@ export default function LuluCatalog() {
         <h1 className="font-heading font-black text-2xl md:text-3xl text-ink" data-testid="catalog-title">{t("Explore the catalog.")}</h1>
         <FindMeTabs />
       </div>
-      <div className="flex w-full items-center rounded-xl border border-dashed border-brand/50 bg-white px-3 py-1.5 text-xs text-ink-soft sm:ml-auto sm:max-w-72 sm:w-auto" data-testid="listing-builder-hint"><span><b className="text-ink">{t("Build a boutique listing")}:</b> {t("choose an exact size, press")} <b className="text-ink">{t("Copy for listing")}</b>, {t("then paste it into your draft.")}</span></div>
+      <div className="flex w-full items-center rounded-xl border border-dashed border-brand/50 bg-white px-2.5 py-1 text-[11px] leading-snug text-ink-soft sm:ml-auto sm:w-56" data-testid="listing-builder-hint"><span><b className="text-ink">{t("Build a boutique listing")}:</b> {t("choose an exact size, press")} <b className="text-ink">{t("Copy for listing")}</b>, {t("then paste it into your draft.")}</span></div>
     </div>
     <div className="mb-4 space-y-3" data-testid="listing-builder">
       <ListingBuilderTray builder={builder} setBuilder={setBuilder} accessoriesOpen={accessoriesOpen} onBrowseAccessories={() => setAccessoriesOpen((v) => !v)} />
@@ -738,13 +739,13 @@ export default function LuluCatalog() {
     {lookOpen && <div className="fixed inset-0 z-[110] bg-ink/40" role="dialog" aria-modal="true" aria-label="Family cart" onClick={() => setLookOpen(false)}><div className="absolute bottom-0 right-0 top-0 w-full max-w-3xl overflow-y-auto bg-cream p-3 shadow-lift md:p-5" onClick={(e) => e.stopPropagation()}><div className="mb-3 flex justify-end"><button type="button" onClick={() => setLookOpen(false)} className="min-h-10 rounded-full border border-line bg-white px-4 text-sm font-black text-ink" data-testid="close-family-cart">{t("Close cart")}</button></div><LuluFamilyLook trackingByMerchant={data?.tracking_by_merchant || {}} rows={look} setRows={setLook} target={target} setTarget={setTarget} onBrowse={category=>{setFilters(f=>({...f,category}));setPage(1);setLookOpen(false);document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"});}} onBrowseMatch={({world,subcategory,color,size,lane,rowId})=>{if(rowId)setTarget(rowId);setFilters(f=>({...f,q:"",department:"",category:"",lane:world==="Accessories"?"":(lane||""),section_world:world||"",subcategory:subcategory||"",size:world==="Accessories"?"":(sizeSearchFromAnchor(size)||f.size),colors:color?`main:${String(color).toLowerCase()}`:""}));setPage(1);setLookOpen(false);setTimeout(()=>document.getElementById("lulu-filters")?.scrollIntoView({behavior:"smooth"}),60);}} /></div></div>}
     {lookNotice&&<p role="status" className="p-4 mb-4 bg-blush rounded-xl">{lookNotice}</p>}
     <div id="lulu-filters" className="relative bg-[#fdeef3] border border-brand/20 rounded-2xl p-2 md:p-2.5 mb-3 space-y-1.5">
-      <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-        <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`min-h-8 px-2 text-[11px] font-bold underline flex items-center gap-1 ${onlySaved ? "text-brand" : "text-ink"}`}><ShoppingBag size={13} className="inline" />{t("Saved")} ({saved.length})</button>
-        <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} data-testid="catalog-clear-filters" className="min-h-8 px-2 underline text-[11px] font-bold text-ink">{t("Clear filters")}</button>
-        <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-2 underline text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
-      </div>
+
       {!filtersCollapsed && <>
-      <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} />
+      <CatalogSectionTree tree={data?.facets.section_tree || []} selected={filters} onSelect={(patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); }} trailing={<span className="flex shrink-0 items-center gap-x-2 pr-1">
+        <button aria-pressed={onlySaved} onClick={() => {setOnlySaved(v => !v); setPage(1);}} className={`min-h-8 px-1 text-[11px] font-bold underline flex items-center gap-1 ${onlySaved ? "text-brand" : "text-ink"}`}><ShoppingBag size={13} className="inline" />{t("Saved")} ({saved.length})</button>
+        <button type="button" onClick={() => { clearCatalogSharedFilters(); setFilters(CATALOG_FILTER_DEFAULTS); setPage(1); setOnlySaved(false); }} data-testid="catalog-clear-filters" className="min-h-8 px-1 underline text-[11px] font-bold text-ink">{t("Clear filters")}</button>
+        <button type="button" onClick={toggleFiltersCollapsed} data-testid="toggle-catalog-filters" className="min-h-8 px-1 underline text-[11px] font-bold text-ink">{filtersCollapsed ? t("Show filters") : t("Hide filters")}</button>
+      </span>} />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-52 flex-1"><Search size={17} className="absolute left-3 top-3 text-ink-soft" /><input aria-label="Search clothing" placeholder={t("Search a style, color or product name")} value={filters.q} onChange={e => update("q", e.target.value)} className={`${field} pl-9`} /></div>
         <ChildPicker children={guestChildren} value={filters.child || ""} onChange={(id) => {
