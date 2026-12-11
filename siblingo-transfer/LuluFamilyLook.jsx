@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import api from "../lib/apiClient";
+import api, { API } from "../lib/apiClient";
 import { OutfitComposition } from "../components/OutfitComposition";
 const key = "siblingo-lulu-family-look-v1";
 const money = n => new Intl.NumberFormat("en-US", {style:"currency",currency:"USD"}).format(n / 100);
@@ -81,7 +81,7 @@ export default function LuluFamilyLook({rows,setRows,target,setTarget,onBrowse})
       {changed&&<button className="underline min-h-11" onClick={()=>setRows(rows.map(r=>({...r,items:r.items.map(i=>({...i,price_cents:find(i)?.price_cents ?? i.price_cents}))})))}>Accept the displayed updated prices</button>}
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button disabled={!items.length || busy} className="underline min-h-11 disabled:opacity-40" onClick={()=>setRetry(n=>n+1)}>Recheck all selected items</button>
-        {items.length>0 && (ready && storeCarts.length ? <span className="flex flex-wrap items-center gap-2" data-testid="family-cart-store-checkouts">{storeCarts.map((cart) => <a key={cart.retailer} href={cart.url} target="_blank" rel="noreferrer" data-testid={`family-cart-store-checkout-${cart.retailer}`} className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft">Open {cart.retailer} cart · {cart.count} item{cart.count === 1 ? "" : "s"}</a>)}</span> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
+        {items.length>0 && (ready && storeCarts.length ? <span className="flex flex-wrap items-center gap-2" data-testid="family-cart-store-checkouts">{storeCarts.map((cart) => <a key={cart.retailer} href={`${API}/lulu/go-cart?u=${encodeURIComponent(cart.url)}&merchant=${encodeURIComponent(cart.retailer)}`} target="_blank" rel="noreferrer" data-testid={`family-cart-store-checkout-${cart.retailer}`} className="inline-flex min-h-11 items-center rounded-full bg-brand px-5 text-sm font-black text-white shadow-soft">Open {cart.retailer} cart · {cart.count} item{cart.count === 1 ? "" : "s"}</a>)}</span> : <span className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-bold text-ink-muted" data-testid="family-cart-checkout-waiting">Store cart opens after exact stock and price checks pass</span>)}
       </div>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
     </div>

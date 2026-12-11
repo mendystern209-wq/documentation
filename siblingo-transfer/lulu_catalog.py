@@ -930,6 +930,70 @@ async def tracking_by_merchant(rows):
     return dict(zip(merchants, enabled))
 
 
+@router.get("/go/{handle}")
+async def catalog_store_click(handle: str, request: Request, size: str = "", surface: str = "catalog"):
+    """First-party outbound click for direct-merchant catalog items (Lulu, Casual Place, Chambray).
+    Logs a pseudonymous click id in affiliate_clicks, then redirects to the merchant's own product
+    URL with UTM parameters so the store can see Siblingo traffic in its analytics — closing the
+    attribution gap where direct canonical links with rel=noreferrer hid every referral."""
+    import uuid as _uuid
+    from fastapi.responses import RedirectResponse
+    rows = {p.get("handle"): p for p in catalog_rows()}
+    p = rows.get(handle)
+    if not p or not str(p.get("canonical_url") or "").startswith("http"):
+        raise HTTPException(404, "Store link not available")
+    click_id = secrets.token_urlsafe(8)
+    try:
+        await db.affiliate_clicks.insert_one({
+            "id": str(_uuid.uuid4()), "click_id": click_id, "kind": "catalog_store_click",
+            "merchant": p.get("retailer") or MERCHANT_BRAND, "handle": handle,
+            "size": size or None, "surface": surface,
+            "url": p.get("canonical_url"), "at": datetime.now(timezone.utc).isoformat(),
+            "ref": request.headers.get("referer", "")[:200]})
+    except Exception:
+        pass  # a logging hiccup must never block a shopper's click
+    url = p["canonical_url"]
+    sep = "&" if "?" in url else "?"
+    url += f"{sep}utm_source=siblingo&utm_medium=family_sets&utm_campaign=siblingo_catalog&sibclick={click_id}"
+    return RedirectResponse(url, status_code=302)
+
+
+@router.get("/go-cart")
+async def catalog_cart_click(request: Request, u: str = Query("", max_length=4000), merchant: str = Query("", max_length=80)):
+    """Tracked redirect for family-cart store checkouts — the highest-value click Siblingo produces.
+    Validates the destination host against the known merchant domains, logs the click, redirects."""
+    import uuid as _uuid
+    from fastapi.responses import RedirectResponse
+    from urllib.parse import urlparse as _up
+    if not u.startswith("http"):
+        raise HTTPException(400, "Invalid cart link")
+    host = (_up(u).hostname or "").lower()
+    allowed = set()
+    for p in catalog_rows():
+        cu = str(p.get("canonical_url") or "")
+        if cu.startswith("http"):
+            h = (_up(cu).hostname or "").lower()
+            if h:
+                allowed.add(h)
+                if h.startswith("www."):
+                    allowed.add(h[4:])
+                else:
+                    allowed.add("www." + h)
+    if host not in allowed:
+        raise HTTPException(409, "Destination is not a partner store")
+    click_id = secrets.token_urlsafe(8)
+    try:
+        await db.affiliate_clicks.insert_one({
+            "id": str(_uuid.uuid4()), "click_id": click_id, "kind": "family_cart_checkout",
+            "merchant": merchant or host, "surface": "family_cart",
+            "url": u[:500], "at": datetime.now(timezone.utc).isoformat(),
+            "ref": request.headers.get("referer", "")[:200]})
+    except Exception:
+        pass
+    sep = "&" if "?" in u else "?"
+    return RedirectResponse(f"{u}{sep}utm_source=siblingo&utm_medium=family_cart&sibclick={click_id}", status_code=302)
+
+
 @router.get("/catalog")
 async def catalog(q: str = Query("", max_length=100), occasion: str = "", department: str = "", category: str = "", season: str = "", lane: str = Query("", max_length=40), section_world: str = Query("", max_length=60), subcategory: str = Query("", max_length=60),
                   size: str = Query("", max_length=400), in_stock: bool = False, saved: str = Query("", max_length=20000), store: str = Query("", max_length=80), colors: str = Query("", max_length=160),

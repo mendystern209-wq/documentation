@@ -383,7 +383,7 @@ function ProductDetailsModal({ product, onClose }) {
               </div>
               <span className="mt-2 inline-block rounded-full bg-cream px-3 py-1 text-xs font-bold text-ink-soft">{zoomed ? "Press to zoom out" : "Press image to zoom in"}</span>
             </button>
-            {product.canonical_url && <a href={product.canonical_url} target="_blank" rel="noreferrer" data-testid="product-merchant-link" className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-bold text-ink"><ExternalLink size={14} /> Open at {product.retailer || "the store"}</a>}
+            {product.canonical_url && <a href={product.external_partner ? product.canonical_url : `${API}/lulu/go/${encodeURIComponent(product.handle)}?surface=details`} target="_blank" rel="noreferrer" data-testid="product-merchant-link" className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-bold text-ink"><ExternalLink size={14} /> Open at {product.retailer || "the store"}</a>}
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2 text-xs font-bold text-ink-soft">
@@ -513,7 +513,7 @@ function Product({ item, shoppingEnabled, saved, toggleSaved, addToLook, copyFor
       <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-lift" onClick={(e) => e.stopPropagation()} data-testid={`unavailable-popup-${p.handle}`}>
         <h3 className="font-heading text-lg font-black text-ink">{t("Not available")}</h3>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">{limitation}</p>
-        <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.canonical_url} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at {p.retailer || "the store"}</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
+        <div className="mt-4 grid gap-2">{p.canonical_url && <a href={p.external_partner ? p.canonical_url : `${API}/lulu/go/${encodeURIComponent(p.handle)}?surface=unavailable`} target="_blank" rel="noreferrer" className="min-h-10 rounded-full border border-line px-4 text-center text-sm font-bold leading-10 text-ink">Open at {p.retailer || "the store"}</a>}<button type="button" onClick={() => setUnavailableOpen(false)} className="min-h-10 rounded-full bg-brand px-4 text-sm font-black text-white">OK</button></div>
       </div>
     </div>}
     {detailsOpen && <ProductDetailsModal product={p} onClose={() => setDetailsOpen(false)} />}
