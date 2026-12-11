@@ -128,7 +128,11 @@ def classify(p: dict) -> dict:
     if category == "At home" and occs == ["weekday"]:
         occs = ["at_home"]
     latest = max(seasons, default=None)
-    return {"departments": sorted(depts) or ["Children"], "occasions": occs, "category": category,
+    depts_out = sorted(depts) or ["Children"]
+    if all(d in ("Kids", "Children") for d in depts_out):
+        # Merchant-generic pieces are gender-neutral; without expansion they vanish from both gender lanes.
+        depts_out = sorted(set(depts_out) | {"Boys", "Girls"})
+    return {"departments": depts_out, "occasions": occs, "category": category,
             "season": latest[1] if latest else "", "season_year": latest[0] if latest else "",
             "occasion_basis": "Siblingo curation from merchant season/week/better/robe tags and garment type; not a sizing claim."}
 

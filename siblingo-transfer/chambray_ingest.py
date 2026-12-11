@@ -82,6 +82,8 @@ def classify(p: dict) -> dict:
         season = _sev2.group(1) if _sev2 else ""
     if season == "autumn":
         season = "fall"
+    if departments and all(d in ("Kids", "Children") for d in departments):
+        departments = sorted(set(departments) | {"Boys", "Girls"})
     return {
         "occasions": occasions,
         "occasions_source": "derived_from_merchant_evidence",
