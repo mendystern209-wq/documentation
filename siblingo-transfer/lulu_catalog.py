@@ -686,6 +686,16 @@ def _accent_colour_text(p):
     return " ".join(vals).casefold()
 
 
+# Garment-position color roles: main/accent describe where the color sits INSIDE one piece;
+# top/bottom/accessories gate which garment family may carry it; "any" means the color counts
+# wherever it honestly appears (main or accent) — the shopper-facing default, so a color never
+# silently hides pieces that really contain it.
+COLOUR_ROLES = ("main", "accent", "top", "bottom", "accessories", "any")
+UPPER_CATS = {"Tops", "Sweaters", "Outerwear", "Jumpers"}
+LOWER_CATS = {"Pants", "Skirts"}
+ACCESSORY_CATS_FILTER = {"Accessories"}
+
+
 def _parse_colour_filters(colors):
     out = []
     for raw in (colors or "").split(","):
@@ -694,9 +704,9 @@ def _parse_colour_filters(colors):
             continue
         if ":" in raw:
             role, colour = raw.split(":", 1)
-            role = role if role in ("main", "accent") else "main"
+            role = role if role in COLOUR_ROLES else "any"
         else:
-            role, colour = "main", raw
+            role, colour = "any", raw
         if colour and (role, colour) not in out:
             out.append((role, colour))
     return out[:3]
@@ -771,7 +781,18 @@ def _colour_match(p, wanted):
         return True
     primary = _primary_colour_text(p)
     accent = _accent_colour_text(p)
-    return all(_colour_role_match(p, role, colour, primary if role == "main" else accent) for role, colour in wanted)
+    combined = primary + " " + accent
+    for role, colour in wanted:
+        if role == "any":
+            ok = _colour_role_match(p, "main", colour, primary) or _colour_role_match(p, "accent", colour, accent)
+        elif role in ("top", "bottom", "accessories"):
+            cats = UPPER_CATS if role == "top" else LOWER_CATS if role == "bottom" else ACCESSORY_CATS_FILTER
+            ok = p.get("category") in cats and _colour_role_match(p, "main", colour, primary)
+        else:
+            ok = _colour_role_match(p, role, colour, primary if role == "main" else accent)
+        if not ok:
+            return False
+    return True
 
 
 def _colour_rank(row, wanted):
@@ -1148,8 +1169,6 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     # already exact-match filtered upstream; only currently priced pieces pair.
     color_pairings = []
     if color_split:
-        UPPER_CATS = {"Tops", "Sweaters", "Outerwear", "Jumpers"}
-        LOWER_CATS = {"Pants", "Skirts"}
         lanes = []
         for lane in color_split[:2]:
             prods = lane["products"]
