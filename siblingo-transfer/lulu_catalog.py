@@ -1142,6 +1142,35 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
             seen_handles.update(p["handle"] for _, _, p in one_matched)
             color_split.append({"role": role, "color": colour, "total": len(one_matched),
                                 "products": [{**p, "matching_price": mp, "matching_sizes": ms} for mp, ms, p in one_matched[:12]]})
+    # Cross-piece two-color pairings: when no single piece carries both colors, a shopper can still
+    # wear the combination — an upper garment in one color with a lower garment in the other.
+    # Both orientations are offered ("blue shirt + green pants, or opposite"). Sizes and prices are
+    # already exact-match filtered upstream; only currently priced pieces pair.
+    color_pairings = []
+    if color_split:
+        UPPER_CATS = {"Tops", "Sweaters", "Outerwear", "Jumpers"}
+        LOWER_CATS = {"Pants", "Skirts"}
+        lanes = []
+        for lane in color_split[:2]:
+            prods = lane["products"]
+            lanes.append({"color": lane["color"],
+                          "upper": [p for p in prods if p.get("category") in UPPER_CATS][:6],
+                          "lower": [p for p in prods if p.get("category") in LOWER_CATS][:6]})
+        if len(lanes) == 2:
+            PAIR_KEYS = ("handle", "title", "image_url", "retailer", "category", "matching_price", "matching_sizes")
+            def _combo(upper, lower):
+                if upper.get("matching_price") is None or lower.get("matching_price") is None:
+                    return None
+                return {"upper": {k: upper.get(k) for k in PAIR_KEYS},
+                        "lower": {k: lower.get(k) for k in PAIR_KEYS},
+                        "combined_price": round((upper["matching_price"] or 0) + (lower["matching_price"] or 0), 2)}
+            a, b = lanes
+            orient1 = [c for c in (_combo(u, l) for u, l in zip(a["upper"][:3], b["lower"][:3])) if c]
+            orient2 = [c for c in (_combo(u, l) for u, l in zip(b["upper"][:3], a["lower"][:3])) if c]
+            mixed = []
+            for pair in zip(orient1 + [None] * 3, orient2 + [None] * 3):
+                mixed.extend(x for x in pair if x)
+            color_pairings = mixed[:6]
     start = (page - 1) * limit
     sibgroups = sibling_groups(all_visible_rows)
     products = [{**p, "matching_price": mp, "matching_sizes": ms, "color_variants": sibgroups.get(p["handle"], [])} for mp, ms, p in matched[start:start + limit]]
@@ -1149,7 +1178,7 @@ async def catalog(q: str = Query("", max_length=100), occasion: str = "", depart
     accessory_ready = sum(1 for p in accessory_rows if p.get("shopping_ready"))
     body = {"products": products, "total": len(matched), "catalog_total": base_total, "listed_total": base_total - len(removed), "removed_at_store": len(removed),
             "held_for_photos": sum(1 for p in PRODUCTS.values() if not shopping_ready(p)), "shopping_ready_total": len(SHOPPABLE) + accessory_ready, "incomplete_total": len(PUBLIC) - len(SHOPPABLE) + len(accessory_rows) - accessory_ready,
-            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split, "comparison": comparison,
+            "page": page, "pages": (len(matched) + limit - 1) // limit, "facets": facets, "color_split": color_split, "color_pairings": color_pairings, "comparison": comparison,
             "tracking_enabled": await tracking_enabled_cached(), "tracking_by_merchant": await tracking_by_merchant(all_visible_rows), "refreshing": _refreshing,
             "last_refresh": _last_run, "refresh_failures": _last_errors}
     return JSONResponse(jsonable_encoder(body), headers={"Cache-Control": "public, max-age=10, stale-while-revalidate=20", "Vary": "Accept-Encoding"})

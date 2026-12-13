@@ -787,6 +787,20 @@ export default function LuluCatalog() {
     {!loading && !error && !products.length && data?.color_split?.length >= 2 && data.color_split.some((lane) => lane.total > 0) ? (
       <section className="rounded-3xl border border-line bg-white p-3 md:p-4" data-testid="catalog-color-split-fallback">
         <p className="text-sm font-bold text-ink" data-testid="catalog-color-split-explanation">No exact pieces combine those colors under the current filters. Showing each color separately so you can build the combination yourself.</p>
+        {(data.color_pairings || []).length > 0 && <div className="mt-3" data-testid="catalog-color-pairings">
+          <p className="text-xs font-black uppercase tracking-wide text-brand">{t("Ready-made combinations")}</p>
+          <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">
+            {data.color_pairings.map((c, ci) => <div key={`pair-${ci}`} className="rounded-2xl border border-line bg-cream/45 p-2" data-testid={`color-pairing-${ci}`}>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[c.upper, c.lower].map((piece, pi) => <a key={`pair-piece-${pi}`} href={`${API}/lulu/go/${encodeURIComponent(piece.handle)}?surface=pairing`} target="_blank" rel="noreferrer" className="block" title={piece.title}>
+                  <img src={piece.image_url} alt={piece.title} className="aspect-square w-full rounded-xl object-cover bg-white" loading="lazy" />
+                  <span className="mt-1 block text-[10px] font-bold leading-tight text-ink line-clamp-2">{piece.title}</span>
+                </a>)}
+              </div>
+              <p className="mt-1.5 text-center text-xs font-black text-ink" data-testid={`pairing-price-${ci}`}>${typeof c.combined_price === "number" ? c.combined_price.toFixed(2) : c.combined_price} <span className="font-bold text-ink-soft">{t("together")}</span></p>
+            </div>)}
+          </div>
+        </div>}
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
           {data.color_split.map((lane) => {
             const label = lane.color?.startsWith("#") ? describeShade(lane.color) : lane.color;
