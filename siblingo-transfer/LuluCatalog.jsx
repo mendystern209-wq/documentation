@@ -698,7 +698,7 @@ export default function LuluCatalog() {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true); setError("");
-      try { const { data: result } = await api.get("/lulu/catalog", { params: { ...filters, max_price:filters.max_price, page, limit: 24, saved: onlySaved ? saved.join(",") || "none" : "" }, signal: controller.signal }); setData(result); }
+      try { const { data: result } = await api.get("/lulu/catalog", { params: { ...filters, max_price:filters.max_price, page, limit: 24, saved: onlySaved ? saved.join(",") || "none" : "" }, signal: controller.signal }); if (!controller.signal.aborted) setData(result); }
       catch (e) { if (!controller.signal.aborted) setError("The catalog could not load. Please try again."); }
       finally { if (!controller.signal.aborted) setLoading(false); }
     }, 250);
