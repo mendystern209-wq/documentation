@@ -8,7 +8,7 @@ const STEPS = ["name", "gender", "birthday", "knows", "measure", "bounds", "buil
 
 function MascotBird({ fluttering, className, width, height, testid }) {
   if (fluttering) {
-    return <video src="/mascot-flutter.mp4" autoPlay loop muted playsInline aria-hidden="true" width={width} height={height} className={`rounded-full object-cover ${className || ""}`} data-testid={testid} />;
+    return <video src="https://cdn.jsdelivr.net/gh/mendystern209-wq/documentation@ec7800967f9ffd069e02b431351ec57e5a2b0249/siblingo-transfer/mascot-flutter.mp4" autoPlay loop muted playsInline aria-hidden="true" width={width} height={height} className={`rounded-full object-cover ${className || ""}`} data-testid={testid} />;
   }
   return <img src="/mascot-bird.png" alt="" width={width} height={height} className={`rounded-full object-contain ${className || ""}`} data-testid={testid} />;
 }

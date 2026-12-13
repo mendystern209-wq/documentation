@@ -12,7 +12,7 @@ const newSession = () => Array.from(
 
 function MascotBird({ fluttering, className, testid }) {
   if (fluttering) {
-    return <video src="/mascot-flutter.mp4" autoPlay loop muted playsInline aria-hidden="true" className={`rounded-full object-cover ${className}`} data-testid={testid} />;
+    return <video src="https://cdn.jsdelivr.net/gh/mendystern209-wq/documentation@ec7800967f9ffd069e02b431351ec57e5a2b0249/siblingo-transfer/mascot-flutter.mp4" autoPlay loop muted playsInline aria-hidden="true" className={`rounded-full object-cover ${className}`} data-testid={testid} />;
   }
   return <img src="/mascot-bird.png" alt="" className={`rounded-full object-contain ${className}`} data-testid={testid} />;
 }
